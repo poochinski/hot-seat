@@ -4,7 +4,7 @@ import { socket } from '../socket';
 import Reels from '../components/Reels';
 import { Crown } from '../components/ui';
 
-const GAMES = ['trivia', 'faceoff', 'huddle', 'ovy'];
+const GAMES = ['trivia', 'faceoff', 'huddle'];
 const DECADES = ["'50s", "'60s", "'70s", "'80s", "'90s", '2000s', '2010s', '2020s'];
 const TOPICS = ['Music', 'Movies', 'TV', 'Sports', 'News', 'Pop Culture'];
 const pick = (a) => a[Math.floor(Math.random() * a.length)];

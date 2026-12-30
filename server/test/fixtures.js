@@ -23,9 +23,10 @@ const scores = (a, b) => { g.team('A').score = a; g.team('B').score = b; };
 
 snap('lobby', 'Lobby: join with the QR code');
 
-// ─── Spin Trivia on an empty throne: the full duel ──────────────────────────
-g.settings.turnsPerRound = 8;
+// ─── Round 1, King of the Hill: Spin Trivia on an empty throne ─────────────
 g.start();
+snap('round1-intro', 'Round 1 title card: King of the Hill');
+g.startRound();
 g.clearAll();
 lineup('A', ['Dad', 'Grandpa John', 'Mia', 'Uncle Rob', 'Cousin Ty']);
 lineup('B', ['Aunt Sue', 'Nana', 'Jake', 'Lily', 'Alexandra']);
@@ -56,7 +57,7 @@ scores(1250, 1100);
 g.king = { pid: id('Grandpa John'), team: 'A', streak: 3 };
 lineup('A', ['Mia', 'Uncle Rob', 'Cousin Ty', 'Dad']);
 lineup('B', ['Jake', 'Lily', 'Alexandra', 'Aunt Sue', 'Nana']);
-g.round = 2; g.turn = 4;
+g.turn = 6;
 g.bag = ['trivia'];
 g.nextTurn();
 if (g.phase !== 'vote') throw new Error('expected a vote, got ' + g.phase);
@@ -93,26 +94,25 @@ g.buzz(id('Mia'), g.cur.duel.armId, 455);
 g.answer(id('Jake'), 1);
 snap('reveal-legend', 'Reveal: five straight wins makes a Legend');
 
-// ─── Old vs Young ───────────────────────────────────────────────────────────
+// ─── end of round 1 → round 2 title card ─────────────────────────────────────
 g.clearAll();
 scores(1650, 1900);
 g.king = { pid: id('Alexandra'), team: 'B', streak: 1 };
 lineup('B', ['Aunt Sue', 'Nana', 'Lily', 'Jake']);
-g.bag = ['ovy'];
-g.turn = 5;
+lineup('A', ['Uncle Rob', 'Cousin Ty', 'Dad', 'Mia', 'Grandpa John']);
+g.legends = [{ pid: id('Jake'), name: 'Jake', round: 1 }];
+g.turn = 11;
+g.roundEndsAt = Date.now() - 1;
 g.nextTurn();
-g.cur.ovyMode = 'oldest';
-g.cur.a = id('Grandpa John'); g.cur.b = id('Nana');
-setQ(Q('2020s', 'Music', "Who released 'drivers license' in 2021?", ['Billie Eilish', 'Olivia Rodrigo', 'Ariana Grande', 'Doja Cat'], 1));
-g.afterSpin();
-snap('ovy', 'Old vs Young: oldest (or youngest) on each team');
-g.startRead();
-snap('ovy-read', 'Old vs Young: a question from the other generation');
+snap('standings', 'End of round 1: standings');
+g.nextRound();
+snap('round2-intro', 'Round 2 title card: Face-Off & Team Huddle');
+g.startRound();
 
 // ─── Face-Off ───────────────────────────────────────────────────────────────
 g.clearAll();
 g.bag = ['faceoff'];
-g.turn = 6;
+g.turn = 1;
 g.nextTurn();
 g.afterSpin();
 g.cur.deckChoices = ['office', 'animals', 'tools'];
@@ -159,17 +159,10 @@ huddle('Name all 32 NFL teams (team names are fine)', [
   ['Alexandra', 'Seahawks'], ['Jake', 'Chiefs'], ['Aunt Sue', 'Giants'], ['Nana', 'Jets'], ['Lily', 'Dolphins'], ['Alexandra', 'Rams'], ['Jake', 'Chargers'], ['Aunt Sue', 'Vikings'], ['Nana', 'Lions'], ['Jake', 'Ravens'],
 ], '-big', 'Team Huddle reveal: a big board (32 answers)');
 
-// ─── standings & finale ──────────────────────────────────────────────────────
+// ─── finale ──────────────────────────────────────────────────────────────────
 g.clearAll();
-scores(2275, 1950);
-g.king = { pid: id('Mia'), team: 'A', streak: 2 };
-g.round = 2; g.settings.rounds = 3;
-g.turn = g.settings.turnsPerRound;
-g.legends = [{ pid: id('Jake'), name: 'Jake', round: 2 }];
-g.nextTurn();
-snap('standings', 'End of round: standings');
-g.round = 3;
 scores(4350, 3900);
+g.king = { pid: id('Mia'), team: 'A', streak: 2 };
 g.p(id('Jake')).stats = { correct: 7, wrong: 1, steals: 1, bestStreak: 5, faceoffWins: 0, legends: 1 };
 g.p(id('Mia')).stats = { correct: 9, wrong: 2, steals: 2, bestStreak: 3, faceoffWins: 1, legends: 0 };
 g.p(id('Grandpa John')).stats = { correct: 6, wrong: 0, steals: 3, bestStreak: 4, faceoffWins: 0, legends: 0 };

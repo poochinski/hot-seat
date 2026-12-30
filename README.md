@@ -40,15 +40,18 @@ For development, run `npm run dev:server` and `npm run dev:client` (Vite on port
 
 - **Two teams**, 4–10 players each. Each team has a lineup. The player at the front is on deck.
 - **The King** holds the throne. Every challenger comes from the other team. Win and you stay; lose and you go to the back of your line.
-- **The slot machine** picks each turn: GAME · DECADE · TOPIC. Each round deals its games from a shuffled bag (for 8 turns: 5 Spin Trivia, 1 Face-Off, 1 Team Huddle, 1 Old vs Young), and the first turn is always Spin Trivia.
+- **Rounds run on a clock** (20 minutes by default; 15 or 25 in the lobby settings). When time is up, the turn in progress finishes and the round ends. Each round opens with a title card on the TV, and the clock starts when the host taps **Start round**.
+  - **Round 1, King of the Hill:** Spin Trivia only.
+  - **Round 2, Face-Off & Team Huddle:** the reels pick one or the other each turn (never more than two of the same in a row).
+  - **Final round:** still to be decided. For now the game ends after Round 2.
+- **The slot machine** picks each turn: GAME · DECADE · TOPIC.
 - **Spin Trivia:** buzzer duel on the two hot-seat phones. Wrong answer = −50 and the other player gets a steal. If both miss or nobody buzzes, each team gets 20 seconds to talk and lock one answer (+50 each if right).
 - **Face-Off:** picture naming with a chess clock (45 s each by default). The host taps ✓ or PASS on the iPad. First clock to zero loses. Moves the crown.
 - **Team Huddle:** both teams talk and type a shared "name as many as you can" list. +25 per correct answer. The host can count close answers the game didn't match.
-- **Old vs Young:** each team's oldest (or youngest) player duels on a topic from the other generation. Points only.
+- **Old vs Young** is switched off for now (the code is still there for a later round).
 - **Silent vote:** once a King has 2 straight wins, everyone not in the seat votes on their phone, in silence, to tilt the next spin. Each team counts as half the crowd. Crowd power: 40% at 2 wins, 60% at 3, 75% at 4+.
 - **Bounty:** knocking off a King with 2+ wins pays 50 × their streak. **Legend:** 5 straight wins = +250, and the throne empties.
 - **Quiet rules:** the bench doesn't help unless the screen says HUDDLE. The host has a −50 score button for blurting.
-- The last round counts double.
 
 ## Host tips
 
@@ -56,7 +59,7 @@ For development, run `npm run dev:server` and `npm run dev:client` (Vite on port
 - Setting **Buzzers open**: *After a pause* opens them automatically once the question has been up for a few seconds; *When I tap* waits for the host, so you can read the question out loud first.
 - Phones keep their seat if they lock or lose Wi-Fi. They rejoin by opening the page again.
 - If someone says the answer out loud instead of tapping, the host can tap it for them.
-- Host tools (on the iPad): new question, swap the challenger, skip the turn, fix scores, end the game, back to the lobby.
+- Host tools (on the iPad): new question, swap the challenger, skip the turn, fix scores, end the round after this turn, end the game, back to the lobby.
 
 ## Adding questions
 

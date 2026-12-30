@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { useGame, useTicker } from '../socket';
+
+export function timeLeft(view, now) {
+  if (!view.roundEndsAt) return null;
+  const ms = view.roundEndsAt - now;
+  if (ms <= 0) return 'LAST TURN';
+  return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')} LEFT`;
+}
 import { Stage, TeamPanel, LowerThird, TimerRing, Crown, Logo, Chip, fmt, teamTint } from '../components/ui';
 import Reels from '../components/Reels';
 import { unlockAudio, play, spinTicks, chime } from '../sound';
@@ -63,6 +70,7 @@ export function Screen({ view, now }) {
   const p = view.phase;
   const g = view.cur?.game;
   if (p === 'lobby') return <Lobby view={view} />;
+  if (p === 'roundIntro') return <Arena view={view} lower={`ROUND ${view.round}  ·  ${(view.roundName || '').toUpperCase()}`}><RoundIntro view={view} /></Arena>;
   if (p === 'finale') return <Finale view={view} />;
   if (p === 'faceoff' || (p === 'foReady')) return <FaceOff view={view} now={now} />;
   if (DUEL_PHASES.includes(p) && (g === 'trivia' || g === 'ovy')) return <Duel view={view} now={now} />;
@@ -84,11 +92,36 @@ function Header({ view, right, middle }) {
   return (
     <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 56, flex: 'none', alignSelf: 'stretch' }}>
       <Logo size={view.phase === 'lobby' ? 46 : 40} />
-      {middle || (view.round > 0 && (
-        <div className="pill dark">ROUND {view.round} · TURN {Math.min(view.turn, view.settings.turnsPerRound)} OF {view.settings.turnsPerRound}{view.mult > 1 ? ' · DOUBLE POINTS' : ''}</div>
-      ))}
+      {middle || (view.round > 0 && <RoundPill view={view} />)}
       <div style={{ minWidth: 160, display: 'flex', justifyContent: 'flex-end' }}>{right}</div>
     </div>
+  );
+}
+
+function RoundPill({ view }) {
+  const now = useTicker(1000);
+  const left = view.phase === 'roundIntro' ? null : timeLeft(view, now);
+  return (
+    <div className="pill dark" style={{ color: left === 'LAST TURN' ? 'var(--gold)' : undefined }}>
+      ROUND {view.round} · {(view.roundName || '').toUpperCase()}{left ? ` · ${left}` : ''}{view.mult > 1 ? ' · DOUBLE POINTS' : ''}
+    </div>
+  );
+}
+
+function RoundIntro({ view }) {
+  return (
+    <>
+      <div className="pill gold" style={{ fontSize: 20 }}>ROUND {view.round}</div>
+      <div className="pc pop" style={{ fontSize: 74, lineHeight: 1, textAlign: 'center', textShadow: '0 0 30px rgba(122,77,255,.6)' }}>{(view.roundName || '').toUpperCase()}</div>
+      <div className="glass" style={{ padding: '16px 26px', display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 680 }}>
+        {view.roundRules.map((r, i) => (
+          <div key={i} style={{ fontSize: 22, lineHeight: 1.3, display: 'flex', gap: 14, alignItems: 'baseline' }}>
+            <span className="pc" style={{ color: 'var(--cyan)', fontSize: 26, flex: 'none', width: 22, textAlign: 'center' }}>{i + 1}</span><span>{r}</span>
+          </div>
+        ))}
+      </div>
+      <div className="pill dark" style={{ fontSize: 17 }}>ABOUT {view.settings.roundMins} MINUTES · STARTS WHEN THE HOST IS READY</div>
+    </>
   );
 }
 
@@ -583,7 +616,7 @@ function HuddleReveal({ view }) {
 
 // ─── standings & finale ──────────────────────────────────────────────────────
 function Standings({ view }) {
-  const nextIsFinal = view.round + 1 === view.settings.rounds;
+
   return (
     <>
       <div className="pc" style={{ fontSize: 60, lineHeight: 1 }}>END OF ROUND {view.round}</div>
@@ -597,7 +630,7 @@ function Standings({ view }) {
         ))}
       </div>
       {view.legends.length > 0 && <div style={{ fontSize: 20, color: 'var(--gold)' }}>Legends so far: {view.legends.map((l) => l.name).join(', ')}</div>}
-      <div className="pill gold" style={{ fontSize: 20 }}>{nextIsFinal ? 'FINAL ROUND NEXT · ALL POINTS DOUBLE' : `ROUND ${view.round + 1} IS NEXT`}</div>
+      {view.nextRoundName && <div className="pill gold" style={{ fontSize: 20 }}>NEXT · ROUND {view.round + 1} · {view.nextRoundName.toUpperCase()}</div>}
     </>
   );
 }

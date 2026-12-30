@@ -9,6 +9,30 @@ const TOPICS = ['Music', 'Movies', 'TV', 'Sports', 'News', 'Pop Culture'];
 const GAME_LABEL = { trivia: 'Spin Trivia', faceoff: 'Face-Off', huddle: 'Team Huddle', ovy: 'Old vs Young' };
 const CROWN_GAMES = new Set(['trivia', 'faceoff']);
 
+// The night's rounds. Each round runs on a clock (settings.roundMins); when time is up,
+// the turn in progress finishes and the round ends. The final round gets added here later.
+// (Old vs Young is switched off for now; its code is kept for a later round.)
+const ROUND_PLAN = [
+  {
+    name: 'King of the Hill', games: ['trivia'],
+    rules: [
+      'Spin Trivia buzzer duels',
+      'Win and you stay on the throne',
+      "Lose and you go to the back of your team's line",
+      'Two wins in a row and everyone else votes in silence',
+      'Knock off a King on a streak to collect the bounty',
+    ],
+  },
+  {
+    name: 'Face-Off & Team Huddle', games: ['faceoff', 'huddle'],
+    rules: [
+      'The reels pick Face-Off or Team Huddle',
+      'Face-Off: name the pictures before your clock runs out. The crown is on the line',
+      'Team Huddle: your whole team names as many as you can, 25 points each',
+    ],
+  },
+];
+
 const POINTS = {
   correct: 100, wrongBuzz: -50, steal: 100, rescue: 50, defense: 50,
   bountyPer: 50, faceoff: 200, huddleItem: 25, ovy: 100, legend: 250, penalty: -50,
@@ -25,7 +49,7 @@ const PASS_MS = 3000;
 const BUZZ_WINDOW_MS = 300;
 
 const DEFAULTS = {
-  rounds: 3, turnsPerRound: 8, voteAt: 2, legendAt: 5,
+  roundMins: 20, voteAt: 2, legendAt: 5,
   buzzSecs: 10, answerSecs: 15, stealSecs: 12, rescueSecs: 20,
   voteSecs: 25, huddleSecs: 90, faceoffSecs: 45, deckPickSecs: 15,
   buzzMode: 'auto', // 'auto' = buzzers open after a reading pause, 'host' = the host opens them
@@ -89,6 +113,7 @@ class Game {
     this.deadline = null;
     this.round = 0;
     this.turn = 0;
+    this.roundEndsAt = null;
     this.bag = [];
     this.king = null;
     this.cur = null;
@@ -100,7 +125,8 @@ class Game {
     this.players.forEach((p) => { p.stats = freshStats(); });
   }
 
-  get mult() { return this.round > 0 && this.round === this.settings.rounds ? 2 : 1; }
+  get mult() { return ROUND_PLAN[this.round - 1]?.double ? 2 : 1; }
+  get plan() { return ROUND_PLAN[this.round - 1] || null; }
   team(id) { return this.teams.find((t) => t.id === id); }
   other(id) { return id === 'A' ? 'B' : 'A'; }
   p(pid) { return this.players.get(pid); }
@@ -195,7 +221,7 @@ class Game {
     this.removeFromLineups(pid);
     if (this.king?.pid === pid) this.king = null;
     this.retry.delete(pid);
-    if (inSeat && !['lobby', 'standings', 'finale', 'reveal', 'result', 'huddleReveal'].includes(this.phase)) {
+    if (inSeat && !['lobby', 'roundIntro', 'standings', 'finale', 'reveal', 'result', 'huddleReveal'].includes(this.phase)) {
       this.skipTurn('A player in the seat left the game.');
     }
   }
@@ -209,7 +235,7 @@ class Game {
   updateSettings(s) {
     if (!s || typeof s !== 'object') return;
     const allowed = {
-      rounds: [1, 6], turnsPerRound: [4, 12], voteAt: [0, 4], legendAt: [3, 8],
+      roundMins: [3, 40], voteAt: [0, 4], legendAt: [3, 8],
       huddleSecs: [30, 180], faceoffSecs: [20, 90], answerSecs: [5, 30], rescueSecs: [10, 40],
     };
     Object.entries(allowed).forEach(([k, [lo, hi]]) => {
@@ -228,47 +254,49 @@ class Game {
     this.teams.forEach((t) => { t.lineup = shuffle(this.members(t.id).map((p) => p.pid)); });
     this.round = 1;
     this.turn = 0;
-    this.bag = this.buildBag(true);
+    this.setPhase('roundIntro');
+  }
+
+  // The host starts the round from its title card; the round clock starts now.
+  startRound() {
+    if (this.phase !== 'roundIntro') return;
+    this.turn = 0;
+    this.bag = this.buildBag();
+    this.roundEndsAt = Date.now() + dur(this.settings.roundMins * 60000);
     this.nextTurn();
   }
 
-  buildBag(firstRound) {
-    const t = this.settings.turnsPerRound;
-    const haveYears = [...this.players.values()].some((p) => p.birthYear);
-    const huddle = Math.max(1, Math.round(t / 8));
-    const faceoff = Math.max(1, Math.round(t / 8));
-    const ovy = haveYears && t >= 6 ? Math.max(1, Math.round(t / 8)) : 0;
-    const trivia = Math.max(1, t - huddle - faceoff - ovy);
-    const base = [
-      ...Array(trivia).fill('trivia'), ...Array(faceoff).fill('faceoff'),
-      ...Array(huddle).fill('huddle'), ...Array(ovy).fill('ovy'),
-    ];
-    const last = this.history.length ? this.history[this.history.length - 1].game : null;
-    for (let tries = 0; tries < 300; tries++) {
-      const bag = shuffle(base);
-      if (firstRound && bag[0] !== 'trivia') continue;
-      if (bag[0] !== 'trivia' && last && last !== 'trivia' && bag[0] === last) continue;
-      let ok = true;
-      for (let i = 1; i < bag.length; i++) {
-        if (bag[i] !== 'trivia' && bag[i] === bag[i - 1]) { ok = false; break; }
-        if (bag[i] === 'huddle' && bag[i - 1] === 'ovy') { ok = false; break; }
-      }
-      if (ok) return bag;
-    }
-    return base;
+  buildBag() {
+    const games = this.plan ? this.plan.games : ['trivia'];
+    if (games.length === 1) return Array(40).fill(games[0]);
+    // shuffled pairs, so no game type comes up more than twice in a row
+    const bag = [];
+    for (let i = 0; i < 20; i++) bag.push(...shuffle(games));
+    return bag;
+  }
+
+  endRound() {
+    this.clearAll();
+    this.roundEndsAt = null;
+    if (this.round >= ROUND_PLAN.length) return this.finale();
+    this.setPhase('standings');
+  }
+
+  // Host tool: the round ends once the current turn is done.
+  endRoundSoon() {
+    if (!this.roundEndsAt) return;
+    this.roundEndsAt = Date.now();
+    if (['reveal', 'result', 'huddleReveal'].includes(this.phase)) return;
+    if (['spin', 'ready', 'vote', 'deck'].includes(this.phase)) this.endRound();
   }
 
   nextTurn() {
     this.clearAll();
     this.result = null;
+    if (this.turn > 0 && this.roundEndsAt && Date.now() >= this.roundEndsAt) return this.endRound();
     this.turn += 1;
-    if (this.turn > this.settings.turnsPerRound) {
-      if (this.round >= this.settings.rounds) return this.finale();
-      return this.setPhase('standings');
-    }
-    if (!this.bag.length) this.bag = this.buildBag(false);
-    let game = this.bag.shift();
-    if (game === 'ovy' && !this.canOvy()) game = 'trivia';
+    if (!this.bag.length) this.bag = this.buildBag();
+    const game = this.bag.shift();
     this.cur = { id: rid(), game };
 
     if (game === 'huddle') return this.setupHuddle();
@@ -295,8 +323,7 @@ class Game {
     if (this.phase !== 'standings') return;
     this.round += 1;
     this.turn = 0;
-    this.bag = this.buildBag(false);
-    this.nextTurn();
+    this.setPhase('roundIntro');
   }
 
   crownPair() {
@@ -887,6 +914,7 @@ class Game {
       case 'huddleReview': return this.huddleReveal();
       case 'reveal': case 'result': case 'huddleReveal': return this.nextTurn();
       case 'standings': return this.nextRound();
+      case 'roundIntro': return this.startRound();
       default: return undefined;
     }
   }
@@ -962,6 +990,9 @@ class Game {
     }));
     const v = {
       phase: this.phase, round: this.round, turn: this.turn, mult: this.mult,
+      roundCount: ROUND_PLAN.length, roundEndsAt: this.roundEndsAt,
+      roundName: this.plan?.name || null, roundRules: this.plan?.rules || [],
+      nextRoundName: ROUND_PLAN[this.round]?.name || null,
       serverNow: now, deadline: this.deadline,
       settings: { ...this.settings },
       teams,
@@ -1084,4 +1115,4 @@ function freshStats() {
   return { correct: 0, wrong: 0, steals: 0, bestStreak: 0, faceoffWins: 0, legends: 0 };
 }
 
-module.exports = { Game, DECADES, TOPICS, GAME_LABEL, POINTS };
+module.exports = { Game, DECADES, TOPICS, GAME_LABEL, POINTS, ROUND_PLAN };

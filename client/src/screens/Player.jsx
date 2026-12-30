@@ -123,7 +123,17 @@ function Body({ view, me, team, now }) {
     const won = (a.score === b.score) ? null : (a.score > b.score ? a.id : b.id) === me.team;
     return <Big sub="Thanks for playing! Check the TV for the awards." color={won ? team.color : undefined}>{won === null ? "IT'S A TIE!" : won ? 'YOUR TEAM WINS!' : 'GOOD GAME!'}</Big>;
   }
-  if (p === 'standings') return <Big sub="Scores are on the TV.">END OF ROUND {view.round}</Big>;
+  if (p === 'roundIntro') {
+    return (
+      <>
+        <Big sub="Watch the TV. The host starts the round in a moment.">ROUND {view.round}: {(view.roundName || '').toUpperCase()}</Big>
+        <div className="card">
+          {view.roundRules.map((r, i) => <div key={i} style={{ fontSize: 16, lineHeight: 1.45 }}>{i + 1}. {r}</div>)}
+        </div>
+      </>
+    );
+  }
+  if (p === 'standings') return <Big sub={view.nextRoundName ? `Next up: ${view.nextRoundName}` : 'Scores are on the TV.'}>END OF ROUND {view.round}</Big>;
   if (!c) return <Big>Watch the TV</Big>;
 
   const result = ['reveal', 'result', 'huddleReveal'].includes(p);

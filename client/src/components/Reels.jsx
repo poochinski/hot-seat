@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-const GAME_ITEMS = [['trivia', 'SPIN\nTRIVIA'], ['faceoff', 'FACE-OFF'], ['huddle', 'TEAM\nHUDDLE'], ['ovy', 'OLD VS\nYOUNG']];
+const GAME_ITEMS = [['trivia', 'SPIN\nTRIVIA'], ['faceoff', 'FACE-OFF'], ['huddle', 'TEAM\nHUDDLE']];
 const DECADES = ["'50s", "'60s", "'70s", "'80s", "'90s", '2000s', '2010s', '2020s'];
 const TOPICS = ['Music', 'Movies', 'TV', 'Sports', 'News', 'Pop Culture'];
 const TOPIC_LABEL = { 'Pop Culture': 'POP\nCULTURE' };

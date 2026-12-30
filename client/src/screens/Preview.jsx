@@ -11,6 +11,7 @@ function rebase(view) {
   const shift = Date.now() - v.serverNow;
   v.serverNow += shift;
   if (v.deadline) v.deadline += shift;
+  if (v.roundEndsAt) v.roundEndsAt += shift;
   return v;
 }
 

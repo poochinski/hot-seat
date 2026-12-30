@@ -60,16 +60,28 @@ async function playGame(gameNo) {
     if (v.phase !== lastPhase) {
       stats.phases[v.phase] = (stats.phases[v.phase] || 0) + 1;
       lastPhase = v.phase;
-      if (v.phase === 'spin') { stats.turns += 1; stats.games[v.cur.game] = (stats.games[v.cur.game] || 0) + 1; }
+      if (v.phase === 'spin') {
+        stats.turns += 1;
+        const key2 = `r${v.round}:${v.cur.game}`;
+        stats.games[key2] = (stats.games[key2] || 0) + 1;
+        if (v.round === 1 && v.cur.game !== 'trivia') fail(`round 1 dealt ${v.cur.game}`);
+        if (v.round === 2 && !['faceoff', 'huddle'].includes(v.cur.game)) fail(`round 2 dealt ${v.cur.game}`);
+      }
       if (v.result?.crown) stats.crowns[v.result.crown] = (stats.crowns[v.result.crown] || 0) + 1;
     }
     const key = v.phase + ':' + (v.cur?.id || '') + ':' + v.round + ':' + v.turn;
     if (v.phase === 'lobby' && (v.players || []).length >= NAMES.length && !acted.has('start' + gameNo)) {
       acted.add('start' + gameNo);
-      host.emit('host:settings', { rounds: 2, turnsPerRound: 8 });
+      host.emit('host:settings', { roundMins: 3 });
       host.emit('host:autoBalance');
       await sleep(50);
       host.emit('host:start');
+    }
+    if (v.phase === 'roundIntro' && !acted.has(key)) {
+      acted.add(key);
+      if (!v.roundName || !v.roundRules.length) fail('round title card has no name or rules');
+      await sleep(30);
+      host.emit('host:next');
     }
     if (['reveal', 'result', 'huddleReveal', 'standings'].includes(v.phase) && !acted.has(key)) {
       acted.add(key);

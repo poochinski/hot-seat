@@ -24,7 +24,7 @@ host.on('view', async (v) => {
   phase = v.phase;
   if (!configured && v.phase === 'lobby' && process.env.QUICK) {
     configured = true;
-    host.emit('host:settings', { rounds: 2, turnsPerRound: 6, faceoffSecs: 20, huddleSecs: 30 });
+    host.emit('host:settings', { roundMins: 5, faceoffSecs: 20, huddleSecs: 30 });
   }
   const key = v.phase + ':' + (v.cur?.id || '') + ':' + v.round + ':' + v.turn;
   if (acted.has(key)) return;
@@ -32,6 +32,11 @@ host.on('view', async (v) => {
     acted.add(key);
     await sleep(HOST_DELAY);
     if (phase === v.phase) host.emit('host:next');
+  }
+  if (v.phase === 'roundIntro') {
+    acted.add(key);
+    await sleep(HOST_DELAY);
+    if (phase === 'roundIntro') host.emit('host:next');
   }
   if (v.phase === 'ready') {
     acted.add(key);
