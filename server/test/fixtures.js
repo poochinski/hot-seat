@@ -1,0 +1,179 @@
+// Drives the real engine through every phase and saves what the TV would show,
+// for the /preview page. Usage: node server/test/fixtures.js
+const fs = require('fs');
+const path = require('path');
+const { Game } = require('../game');
+const { HUDDLE } = require('../data/huddle');
+
+const g = new Game(() => {});
+const PEOPLE = [
+  ['Grandpa John', 1948, 'A'], ['Nana', 1951, 'B'], ['Dad', 1986, 'A'], ['Aunt Sue', 1979, 'B'],
+  ['Mia', 2009, 'A'], ['Jake', 2012, 'B'], ['Uncle Rob', 1983, 'A'], ['Lily', 2015, 'B'],
+  ['Alexandra', 1988, 'B'], ['Cousin Ty', 1999, 'A'],
+];
+const id = (name) => 'p' + PEOPLE.findIndex((x) => x[0] === name);
+PEOPLE.forEach(([n, y, t], i) => { g.join('p' + i, n, y); g.p('p' + i).team = t; });
+
+const out = [];
+const snap = (name, title) => out.push({ name, title, view: JSON.parse(JSON.stringify(g.view('display'))) });
+const Q = (decade, topic, text, options, correct, fact) => ({ id: 'q' + out.length, decade, topic, text, options, correct, fact });
+const setQ = (q) => { g.cur.q = q; g.cur.decade = q.decade; g.cur.topic = q.topic; if (g.cur.spin) Object.assign(g.cur.spin, { decade: q.decade, topic: q.topic }); };
+const lineup = (team, names) => { g.team(team).lineup = names.map(id); };
+const scores = (a, b) => { g.team('A').score = a; g.team('B').score = b; };
+
+snap('lobby', 'Lobby: join with the QR code');
+
+// ─── Spin Trivia on an empty throne: the full duel ──────────────────────────
+g.settings.turnsPerRound = 8;
+g.start();
+g.clearAll();
+lineup('A', ['Dad', 'Grandpa John', 'Mia', 'Uncle Rob', 'Cousin Ty']);
+lineup('B', ['Aunt Sue', 'Nana', 'Jake', 'Lily', 'Alexandra']);
+g.cur = { id: 'turn1', game: 'trivia', a: id('Dad'), b: id('Aunt Sue'), kingAtStart: null };
+setQ(Q("'80s", 'Movies', 'Which 1985 movie sent Marty McFly back in time in a DeLorean?', ['The Terminator', 'Back to the Future', 'Ghostbusters', "Ferris Bueller's Day Off"], 1));
+g.startSpin();
+snap('spin', 'Spin: the slot machine picks GAME · DECADE · TOPIC');
+g.afterSpin();
+snap('read', 'Spin Trivia: reading the question');
+g.openBuzz();
+snap('buzz', 'Spin Trivia: buzzers live');
+g.buzz(id('Aunt Sue'), g.cur.duel.armId, 512);
+g.buzz(id('Dad'), g.cur.duel.armId, 734);
+snap('answer', 'Spin Trivia: fastest buzz answers');
+g.answer(id('Aunt Sue'), 2);
+snap('steal', 'Spin Trivia: wrong answer, steal chance');
+g.answer(id('Dad'), 0);
+snap('rescue', 'Team rescue: both teams talk it over');
+g.rescueAnswer(id('Grandpa John'), 1);
+g.rescueAnswer(id('Nana'), 3);
+snap('reveal-rescue', 'Reveal: a team rescue (crown unchanged)');
+
+// ─── a King on a streak: silent vote, then the challenger takes the crown ───
+g.clearAll();
+scores(1250, 1100);
+g.king = { pid: id('Grandpa John'), team: 'A', streak: 3 };
+lineup('A', ['Mia', 'Uncle Rob', 'Cousin Ty', 'Dad']);
+lineup('B', ['Jake', 'Lily', 'Alexandra', 'Aunt Sue', 'Nana']);
+g.round = 2; g.turn = 4;
+g.bag = ['trivia'];
+g.nextTurn();
+if (g.phase !== 'vote') throw new Error('expected a vote, got ' + g.phase);
+g.castVote(id('Mia'), { 0: 2 }); g.lockVote(id('Mia'));
+g.castVote(id('Uncle Rob'), { 0: 1, 1: 1 }); g.lockVote(id('Uncle Rob'));
+g.castVote(id('Lily'), { 2: 2 }); g.lockVote(id('Lily'));
+g.castVote(id('Alexandra'), { 2: 2 });
+snap('vote', 'Silent team vote: the crowd tilts the next spin');
+g.closeVote();
+snap('spin-vote', 'Spin after a vote: the odds each option had');
+setQ(Q("'60s", 'Music', 'Which Motown group was led by Diana Ross?', ['The Temptations', 'The Ronettes', 'The Supremes', 'The Shirelles'], 2));
+g.afterSpin();
+g.openBuzz();
+g.buzz(id('Jake'), g.cur.duel.armId, 388);
+g.buzz(id('Grandpa John'), g.cur.duel.armId, 640);
+snap('answer-king', 'King vs challenger: the challenger buzzed first');
+g.answer(id('Jake'), 2);
+snap('reveal-crown', 'Reveal: the challenger takes the crown + bounty');
+
+// ─── Legend ──────────────────────────────────────────────────────────────────
+g.clearAll();
+g.king = { pid: id('Jake'), team: 'B', streak: 4 };
+lineup('B', ['Lily', 'Alexandra', 'Aunt Sue', 'Nana']);
+lineup('A', ['Mia', 'Uncle Rob', 'Cousin Ty', 'Dad', 'Grandpa John']);
+g.cur = { id: 'turnL', game: 'trivia', a: id('Jake'), b: id('Mia'), kingAtStart: { ...g.king } };
+setQ(Q('2010s', 'Movies', "Which 2013 Disney movie features the song 'Let It Go'?", ['Moana', 'Frozen', 'Tangled', 'Encanto'], 1));
+g.cur.spin = { id: 'sL', game: 'trivia', decade: '2010s', topic: 'Movies' };
+g.afterSpin();
+g.openBuzz();
+g.buzz(id('Jake'), g.cur.duel.armId, 301);
+g.buzz(id('Mia'), g.cur.duel.armId, 455);
+g.answer(id('Jake'), 1);
+snap('reveal-legend', 'Reveal: five straight wins makes a Legend');
+
+// ─── Old vs Young ───────────────────────────────────────────────────────────
+g.clearAll();
+scores(1650, 1900);
+g.king = { pid: id('Alexandra'), team: 'B', streak: 1 };
+lineup('B', ['Aunt Sue', 'Nana', 'Lily', 'Jake']);
+g.bag = ['ovy'];
+g.turn = 5;
+g.nextTurn();
+g.cur.ovyMode = 'oldest';
+g.cur.a = id('Grandpa John'); g.cur.b = id('Nana');
+setQ(Q('2020s', 'Music', "Who released 'drivers license' in 2021?", ['Billie Eilish', 'Olivia Rodrigo', 'Ariana Grande', 'Doja Cat'], 1));
+g.afterSpin();
+snap('ovy', 'Old vs Young: oldest (or youngest) on each team');
+g.startRead();
+snap('ovy-read', 'Old vs Young: a question from the other generation');
+
+// ─── Face-Off ───────────────────────────────────────────────────────────────
+g.clearAll();
+g.bag = ['faceoff'];
+g.turn = 6;
+g.nextTurn();
+g.afterSpin();
+g.cur.deckChoices = ['office', 'animals', 'tools'];
+snap('deck', 'Face-Off: the challenger picks a picture deck');
+g.chooseDeck(g.cur.picker, 'office');
+snap('foReady', 'Face-Off: get ready');
+g.foStart();
+g.clear('foTick');
+const f = g.cur.fo;
+f.clocks[g.cur.a] = 31400; f.clocks[g.cur.b] = 26800; f.counts[g.cur.a] = 6; f.counts[g.cur.b] = 7;
+f.runningSince = Date.now();
+f.idx = 3;
+snap('faceoff', 'Face-Off: name it, the clock switches');
+g.foPass();
+snap('faceoff-pass', 'Face-Off: a pass shows the answer');
+f.passUntil = null;
+g.foEnd(g.cur.b);
+snap('result-faceoff', 'Face-Off result: the winner keeps or takes the crown');
+
+// ─── Team Huddle ────────────────────────────────────────────────────────────
+function huddle(prompt, adds, nameSuffix, title) {
+  g.clearAll();
+  g.bag = ['huddle'];
+  g.nextTurn();
+  const h = HUDDLE.find((x) => x.prompt === prompt);
+  g.cur.huddle = { prompt: h.prompt, answers: h.answers, secs: h.secs || 90, lists: { A: [], B: [] } };
+  g.cur.decade = h.d; g.cur.topic = h.t; g.cur.spin.decade = h.d; g.cur.spin.topic = h.t;
+  g.afterSpin();
+  adds.forEach(([who, text]) => g.huddleAdd(id(who), text));
+  if (nameSuffix === '') snap('huddle', 'Team Huddle: both teams talk and type');
+  g.endHuddle();
+  if (nameSuffix === '') snap('huddleReview', 'Team Huddle: pens down while the host checks');
+  g.huddleReveal();
+  snap('huddleReveal' + nameSuffix, title);
+}
+huddle("Name the Beatles' studio albums", [
+  ['Grandpa John', 'Abbey Road'], ['Mia', 'Help'], ['Dad', 'Revolver'], ['Grandpa John', 'Rubber Soul'], ['Uncle Rob', 'White Album'], ['Dad', 'Let It Be'], ['Cousin Ty', 'Yellow Submarine'],
+  ['Nana', 'Sgt Pepper'], ['Nana', 'Abbey Road'], ['Aunt Sue', 'Let it be'], ['Alexandra', 'Magical Mystery Tour'], ['Jake', 'Hey Jude'],
+], '', 'Team Huddle reveal: who got what');
+huddle('Name all 32 NFL teams (team names are fine)', [
+  ['Dad', 'Seahawks'], ['Dad', 'Chiefs'], ['Mia', 'Eagles'], ['Uncle Rob', 'Cowboys'], ['Cousin Ty', '49ers'], ['Grandpa John', 'Packers'], ['Dad', 'Bears'], ['Mia', 'Bills'], ['Cousin Ty', 'Raiders'], ['Uncle Rob', 'Broncos'], ['Dad', 'Steelers'], ['Mia', 'Patriots'],
+  ['Alexandra', 'Seahawks'], ['Jake', 'Chiefs'], ['Aunt Sue', 'Giants'], ['Nana', 'Jets'], ['Lily', 'Dolphins'], ['Alexandra', 'Rams'], ['Jake', 'Chargers'], ['Aunt Sue', 'Vikings'], ['Nana', 'Lions'], ['Jake', 'Ravens'],
+], '-big', 'Team Huddle reveal: a big board (32 answers)');
+
+// ─── standings & finale ──────────────────────────────────────────────────────
+g.clearAll();
+scores(2275, 1950);
+g.king = { pid: id('Mia'), team: 'A', streak: 2 };
+g.round = 2; g.settings.rounds = 3;
+g.turn = g.settings.turnsPerRound;
+g.legends = [{ pid: id('Jake'), name: 'Jake', round: 2 }];
+g.nextTurn();
+snap('standings', 'End of round: standings');
+g.round = 3;
+scores(4350, 3900);
+g.p(id('Jake')).stats = { correct: 7, wrong: 1, steals: 1, bestStreak: 5, faceoffWins: 0, legends: 1 };
+g.p(id('Mia')).stats = { correct: 9, wrong: 2, steals: 2, bestStreak: 3, faceoffWins: 1, legends: 0 };
+g.p(id('Grandpa John')).stats = { correct: 6, wrong: 0, steals: 3, bestStreak: 4, faceoffWins: 0, legends: 0 };
+g.p(id('Aunt Sue')).stats = { correct: 4, wrong: 3, steals: 0, bestStreak: 2, faceoffWins: 2, legends: 0 };
+g.finale();
+snap('finale', 'Finale: the winner and awards');
+
+g.clearAll();
+const dest = path.join(__dirname, '../../client/src/preview/fixtures.json');
+fs.mkdirSync(path.dirname(dest), { recursive: true });
+fs.writeFileSync(dest, JSON.stringify(out));
+console.log(`wrote ${out.length} screens to ${path.relative(process.cwd(), dest)}:`, out.map((x) => x.name).join(', '));
+process.exit(0);

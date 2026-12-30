@@ -59,7 +59,7 @@ function Center({ children }) {
   return <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 16 }}>{children}</div>;
 }
 
-function Screen({ view, now }) {
+export function Screen({ view, now }) {
   const p = view.phase;
   const g = view.cur?.game;
   if (p === 'lobby') return <Lobby view={view} />;
@@ -96,7 +96,7 @@ function Arena({ view, children, lower, spinLanded }) {
   const landed = spinLanded || (view.phase !== 'spin' && view.phase !== 'vote');
   const mainText = lower || (c && landed
     ? (c.game === 'faceoff' ? 'FACE-OFF' : c.game === 'huddle' ? `TEAM HUDDLE  ·  ${c.decade}  ·  ${c.topic.toUpperCase()}` : `${c.label.toUpperCase()}  ·  ${c.decade}  ·  ${c.topic.toUpperCase()}`)
-    : 'AND THE REELS SAY…');
+    : view.phase === 'vote' ? 'SILENT VOTE · NO TALKING' : 'AND THE REELS SAY…');
   return (
     <div style={{ position: 'absolute', inset: 0, padding: '22px 32px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
       <Header view={view} right={view.settings.voteAt > 0 && view.king && view.king.streak >= view.settings.voteAt && c?.game === 'trivia' && (view.phase === 'vote' || view.phase === 'spin') ? <div className="pill" style={{ border: '2px solid var(--magenta)', boxShadow: '0 0 18px rgba(255,62,200,.45)' }}>CROWD POWER {Math.round((view.king.streak >= 4 ? 0.75 : view.king.streak >= 3 ? 0.6 : 0.4) * 100)}%</div> : null} />
@@ -165,7 +165,7 @@ function Lobby({ view }) {
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                   {t.members.map((m) => (
-                    <div key={m.pid} className="pop" style={{ background: `${t.color}22`, border: `1.5px solid ${t.color}`, borderRadius: 999, padding: '8px 16px', fontSize: 22, fontWeight: 700, opacity: m.connected ? 1 : 0.45 }}>{m.name}</div>
+                    <div key={m.pid} className="pop" style={{ background: `${t.color}22`, border: `1.5px solid ${t.color}`, borderRadius: 999, padding: '9px 18px', fontSize: 26, fontWeight: 700, opacity: m.connected ? 1 : 0.45 }}>{m.name}</div>
                   ))}
                   {!t.members.length && <div style={{ color: 'var(--ink-3)', fontSize: 20 }}>Nobody yet</div>}
                 </div>
@@ -226,7 +226,7 @@ function SpinCenter({ view, onLanded }) {
       {v?.weights ? (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
           {v.options.map((o, i) => (
-            <div key={i} className="pill dark" style={{ fontSize: 15, borderColor: i === v.chosen ? 'var(--gold)' : undefined }}>
+            <div key={i} className="pill dark" style={{ fontSize: 18, borderColor: i === v.chosen ? 'var(--gold)' : undefined, color: i === v.chosen ? 'var(--gold)' : undefined }}>
               {o.decade} {o.topic} · {Math.round(v.weights[i] * 100)}%
             </div>
           ))}
@@ -321,7 +321,7 @@ function Duel({ view, now }) {
                 <span style={{ fontSize: opt.length > 28 ? 26 : 32, fontWeight: 600, textDecoration: out && !isRight ? 'line-through' : 'none', flex: 1, minWidth: 0 }}>{opt}</span>
                 {rescuePicks && ['A', 'B'].filter((tid) => rescuePicks[tid]?.idx === i).map((tid) => {
                   const t = view.teams.find((x) => x.id === tid);
-                  return <span key={tid} className="pill" style={{ padding: '3px 10px', fontSize: 12, background: t.color, color: '#050820' }}>{t.name}</span>;
+                  return <span key={tid} className="pill" style={{ padding: '4px 12px', fontSize: 14, background: t.color, color: '#050820' }}>{t.name}</span>;
                 })}
               </div>
             </div>
@@ -334,7 +334,7 @@ function Duel({ view, now }) {
           <>
             <Podium view={view} who={c.a} side="a" now={now} />
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, paddingBottom: 6 }}>
-              {p === 'read' ? <div className="pc blink" style={{ fontSize: 30, height: 116, display: 'flex', alignItems: 'center' }}>GET READY</div> : <TimerRing deadline={view.deadline} now={now} />}
+              {p === 'read' ? <div className="pc blink" style={{ fontSize: 34, height: 136, display: 'flex', alignItems: 'center' }}>GET READY</div> : <TimerRing deadline={view.deadline} now={now} size={136} />}
               {c.isCrownGame && view.bounty > 0 && <div className="label">BOUNTY <span style={{ color: 'var(--gold)' }}>{fmt(view.bounty)}</span></div>}
               {!c.isCrownGame && <div className="label">POINTS ONLY</div>}
             </div>
@@ -368,20 +368,20 @@ function Podium({ view, who, side }) {
     status = d.rescueLocked?.[who.team] ? 'TEAM LOCKED IN' : 'TEAM TALKING…';
     sub = d.noBuzz ? 'nobody buzzed' : 'both missed';
   }
+  const align = side === 'b' ? 'flex-end' : 'flex-start';
+  const dir = side === 'b' ? 'row-reverse' : 'row';
   return (
-    <div style={{ width: 440, display: 'flex', flexDirection: 'column' }}>
-      <div style={{ height: 14, borderRadius: '10px 10px 0 0', background: lit ? team.color : `${team.color}55`, boxShadow: lit ? `0 0 30px ${team.color}, 0 0 70px ${team.color}99` : 'none' }} />
-      <div style={{ background: 'linear-gradient(180deg,#1A1858,#0A1240)', border: `2px solid ${team.color}`, borderTop: 0, borderRadius: '0 0 16px 16px', padding: '14px 22px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexDirection: side === 'b' ? 'row-reverse' : 'row' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, alignItems: side === 'b' ? 'flex-end' : 'flex-start' }}>
-          <div className="label" style={{ color: tint, fontSize: 13, letterSpacing: '.16em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 290 }}>{team.name} · {role}</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {isKing && <Crown size={30} />}
-            <span className="pc" style={{ fontSize: who.name.length > 12 ? 34 : 42, lineHeight: 1, whiteSpace: 'nowrap' }}>{who.name.toUpperCase()}</span>
-          </div>
+    <div style={{ width: 450, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ height: 16, borderRadius: '10px 10px 0 0', background: lit ? team.color : `${team.color}55`, boxShadow: lit ? `0 0 30px ${team.color}, 0 0 70px ${team.color}99` : 'none' }} />
+      <div style={{ background: 'linear-gradient(180deg,#1A1858,#0A1240)', border: `2px solid ${team.color}`, borderTop: 0, borderRadius: '0 0 16px 16px', padding: '12px 24px 14px', display: 'flex', flexDirection: 'column', gap: 4, alignItems: align }}>
+        <div className="label" style={{ color: tint, fontSize: 15, letterSpacing: '.14em', whiteSpace: 'nowrap' }}>{team.name} · {role}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexDirection: dir }}>
+          {isKing && <Crown size={38} />}
+          <span className="pc" style={{ fontSize: who.name.length > 14 ? 44 : 56, lineHeight: 1, whiteSpace: 'nowrap' }}>{who.name.toUpperCase()}</span>
         </div>
-        <div style={{ textAlign: side === 'b' ? 'left' : 'right', flex: 'none' }}>
-          <div className={'pc' + (p === 'buzz' ? ' blink' : '')} style={{ fontSize: 28, lineHeight: 1, color: lit ? tint : 'var(--ink-2)' }}>{status}</div>
-          {sub && <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink-2)' }}>{sub}</div>}
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, minHeight: 34, flexDirection: dir }}>
+          {status && <span className={'pc' + (p === 'buzz' ? ' blink' : '')} style={{ fontSize: 32, lineHeight: 1, color: lit ? tint : 'var(--ink-2)' }}>{status}</span>}
+          {sub && <span style={{ fontSize: 18, fontWeight: 600, color: 'var(--ink-2)' }}>{sub}</span>}
         </div>
       </div>
     </div>
@@ -391,11 +391,11 @@ function Podium({ view, who, side }) {
 function PointsLines({ view, lines }) {
   if (!lines?.length) return null;
   return (
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
       {lines.map((l, i) => {
         const t = view.teams.find((x) => x.id === l.team);
         return (
-          <div key={i} className="pill" style={{ background: `${t.color}26`, border: `1.5px solid ${t.color}`, fontSize: 15, letterSpacing: '.06em' }}>
+          <div key={i} className="pill" style={{ background: `${t.color}26`, border: `1.5px solid ${t.color}`, fontSize: 18, letterSpacing: '.05em', padding: '8px 16px' }}>
             <b style={{ color: l.pts < 0 ? 'var(--red)' : '#fff' }}>{l.pts > 0 ? '+' : ''}{l.pts}</b> {t.name} · {l.label}
           </div>
         );
@@ -522,25 +522,36 @@ function HuddleReveal({ view }) {
   const h = view.cur.huddle;
   const board = r?.board || [];
   const cols = board.length > 20 ? 4 : board.length > 8 ? 3 : 2;
-  const A = view.teams[0];
-  const B = view.teams[1];
+  const rows = Math.max(1, Math.ceil(board.length / cols));
+  const rowH = Math.max(44, Math.min(88, Math.floor((500 - (rows - 1) * 8) / rows)));
+  const font = rowH >= 72 ? 24 : rowH >= 56 ? 20 : 17;
+  const [A, B] = view.teams;
   return (
     <div style={{ position: 'absolute', inset: 0, padding: '22px 32px 24px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <Header view={view} middle={<div className="pc" style={{ fontSize: 26, maxWidth: 700, textAlign: 'center' }}>{h.prompt.toUpperCase()}</div>} right={<div className="pill huddle">THE ANSWERS</div>} />
-      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0,1fr))`, gridAutoRows: board.length > 20 ? 'minmax(0, 1fr)' : '62px', alignContent: 'center', gap: 8 }}>
-        {board.map((b, i) => (
-          <div key={i} className="pop" style={{ animationDelay: `${i * 40}ms`, display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', borderRadius: 10, background: b.A || b.B ? 'rgba(20,32,106,.95)' : 'rgba(10,18,60,.55)', border: `1.5px solid ${b.A && b.B ? 'var(--gold)' : b.A ? A.color : b.B ? B.color : 'rgba(140,170,255,.25)'}`, minHeight: 0 }}>
-            <span className="chip-dot" style={{ background: b.A ? A.color : 'transparent', border: `2px solid ${A.color}`, width: 14, height: 14 }} />
-            <span className="chip-dot" style={{ background: b.B ? B.color : 'transparent', border: `2px solid ${B.color}`, width: 14, height: 14 }} />
-            <span style={{ fontSize: cols >= 4 ? 16 : 20, fontWeight: 600, color: b.A || b.B ? '#fff' : 'var(--ink-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{b.text}</span>
-          </div>
-        ))}
+      <Header view={view} middle={<div className="pc" style={{ fontSize: 28, maxWidth: 760, textAlign: 'center', lineHeight: 1.05 }}>{h.prompt.toUpperCase()}</div>} right={<div className="pill huddle">THE ANSWERS</div>} />
+      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0,1fr))`, gridAutoRows: `${rowH}px`, alignContent: 'center', gap: 8 }}>
+        {board.map((b, i) => {
+          const got = b.A || b.B;
+          const shadow = [b.A ? `inset 10px 0 0 ${A.color}` : null, b.B ? `inset -10px 0 0 ${B.color}` : null].filter(Boolean).join(', ') || 'none';
+          return (
+            <div key={i} className="pop" style={{ animationDelay: `${i * 45}ms`, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '0 20px', borderRadius: 10, background: got ? 'rgba(28,44,146,.95)' : 'rgba(10,18,60,.5)', border: `1.5px solid ${b.A && b.B ? 'var(--gold)' : got ? 'rgba(140,170,255,.6)' : 'rgba(140,170,255,.2)'}`, boxShadow: shadow, minHeight: 0 }}>
+              <span style={{ fontSize: font, fontWeight: 700, lineHeight: 1.12, color: got ? '#fff' : 'var(--ink-3)', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{b.text}</span>
+            </div>
+          );
+        })}
       </div>
       {r && (
         <div className="glass" style={{ flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '12px 22px' }}>
-          <div className="pc" style={{ fontSize: 34 }}>{r.headline.toUpperCase()}</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div className="pc" style={{ fontSize: 34, lineHeight: 1 }}>{r.headline.toUpperCase()}</div>
+            <div style={{ display: 'flex', gap: 14, fontSize: 15, color: 'var(--ink-2)' }}>
+              <span><span style={{ display: 'inline-block', width: 12, height: 12, background: A.color, borderRadius: 3, marginRight: 6 }} />{A.name} got it</span>
+              <span><span style={{ display: 'inline-block', width: 12, height: 12, background: B.color, borderRadius: 3, marginRight: 6 }} />{B.name} got it</span>
+              <span><span style={{ display: 'inline-block', width: 12, height: 12, border: '2px solid var(--gold)', borderRadius: 3, marginRight: 6 }} />both</span>
+            </div>
+          </div>
           <PointsLines view={view} lines={r.lines} />
-          {(r.extras.A.length + r.extras.B.length) > 0 && <div style={{ fontSize: 14, color: 'var(--ink-3)', maxWidth: 260 }}>Host also counted: {[...r.extras.A, ...r.extras.B].join(', ')}</div>}
+          {(r.extras.A.length + r.extras.B.length) > 0 && <div style={{ fontSize: 15, color: 'var(--ink-3)', maxWidth: 240 }}>Host also counted: {[...r.extras.A, ...r.extras.B].join(', ')}</div>}
         </div>
       )}
     </div>
@@ -568,37 +579,54 @@ function Standings({ view }) {
   );
 }
 
+const CONFETTI = Array.from({ length: 70 }, (_, i) => ({
+  left: (i * 37) % 100, delay: (i * 0.37) % 6, dur: 5 + ((i * 7) % 5), size: 8 + (i % 4) * 3, spin: (i * 53) % 360,
+  color: ['#FF3EC8', '#3DE1FF', '#FFC94A', '#2F6BFF', '#2EE59D', '#FFFFFF'][i % 6],
+}));
+
+function Confetti() {
+  return (
+    <div aria-hidden="true" style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
+      {CONFETTI.map((c, i) => (
+        <span key={i} className="confetti" style={{ left: `${c.left}%`, width: c.size, height: c.size * 0.45, background: c.color, animationDelay: `${c.delay}s`, animationDuration: `${c.dur}s`, transform: `rotate(${c.spin}deg)` }} />
+      ))}
+    </div>
+  );
+}
+
 function Finale({ view }) {
   const [a, b] = view.teams;
   const tie = a.score === b.score;
   const winner = a.score >= b.score ? a : b;
   return (
-    <div style={{ position: 'absolute', inset: 0, padding: '22px 32px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 18 }}>
+    <div style={{ position: 'absolute', inset: 0, padding: '22px 32px 28px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20 }}>
+      <Confetti />
       <Header view={view} middle={<div className="pill gold">FINAL SCORE</div>} />
-      <div className="pc pop" style={{ fontSize: 96, lineHeight: 1, textShadow: `0 0 40px ${tie ? '#fff' : winner.color}` }}>{tie ? "IT'S A TIE!" : `${winner.name.toUpperCase()} WIN!`}</div>
-      <div style={{ display: 'flex', gap: 30 }}>
+      <div className="pc pop" style={{ position: 'relative', fontSize: 104, lineHeight: 1, textShadow: `0 0 40px ${tie ? '#fff' : winner.color}` }}>{tie ? "IT'S A TIE!" : `${winner.name.toUpperCase()} WIN!`}</div>
+      <div style={{ position: 'relative', display: 'flex', gap: 30 }}>
         {view.teams.map((t) => (
-          <div key={t.id} className="glass" style={{ width: 260, padding: '14px 20px', textAlign: 'center', borderColor: t.color, boxShadow: t.id === winner.id && !tie ? `0 0 40px ${t.color}` : 'none' }}>
-            <div className="pc" style={{ fontSize: 30 }}>{t.name.toUpperCase()}</div>
-            <div className="pc" style={{ fontSize: 72, lineHeight: 1 }}>{fmt(t.score)}</div>
+          <div key={t.id} className="glass" style={{ width: 300, padding: '14px 20px', textAlign: 'center', borderColor: t.color, boxShadow: t.id === winner.id && !tie ? `0 0 40px ${t.color}` : 'none' }}>
+            <div className="pc" style={{ fontSize: 32 }}>{t.name.toUpperCase()}</div>
+            <div className="pc" style={{ fontSize: 84, lineHeight: 1 }}>{fmt(t.score)}</div>
           </div>
         ))}
       </div>
-      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', justifyContent: 'center' }}>
-        {(view.awards || []).map((aw) => {
+      <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, (view.awards || []).length)}, minmax(0, 270px))`, gap: 16, justifyContent: 'center', width: '100%' }}>
+        {(view.awards || []).map((aw, i) => {
           const t = view.teams.find((x) => x.id === aw.team);
           return (
-            <div key={aw.label} className="glass pop" style={{ width: 240, padding: '14px 16px', textAlign: 'center', borderColor: t?.color }}>
-              <div className="label">{aw.label}</div>
-              <div className="pc" style={{ fontSize: 32 }}>{aw.name.toUpperCase()}</div>
-              <div style={{ fontSize: 17, color: 'var(--ink-2)' }}>{aw.value}</div>
+            <div key={aw.label} className="glass pop" style={{ animationDelay: `${300 + i * 150}ms`, padding: '16px 14px', textAlign: 'center', borderColor: t?.color }}>
+              <div className="label" style={{ fontSize: 14 }}>{aw.label}</div>
+              <div className="pc" style={{ fontSize: 40, lineHeight: 1.1 }}>{aw.name.toUpperCase()}</div>
+              <div style={{ fontSize: 19, color: 'var(--ink-2)' }}>{aw.value}</div>
             </div>
           );
         })}
       </div>
-      {view.legends.length > 0 && <div style={{ fontSize: 22, color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 10 }}><Crown /> Legends: {view.legends.map((l) => l.name).join(', ')}</div>}
-      {view.king && <div style={{ fontSize: 20, color: 'var(--ink-2)' }}>Last King standing: {view.king.name} ({view.king.streak} in a row)</div>}
+      <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, marginTop: 'auto' }}>
+        {view.legends.length > 0 && <div className="pc" style={{ fontSize: 30, color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 10 }}><Crown size={32} /> LEGENDS: {view.legends.map((l) => l.name.toUpperCase()).join(', ')}</div>}
+        {view.king && <div style={{ fontSize: 22, color: 'var(--ink-2)' }}>Last King standing: {view.king.name} ({view.king.streak} in a row)</div>}
+      </div>
     </div>
   );
 }
-

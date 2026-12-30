@@ -32,6 +32,8 @@ For development, run `npm run dev:server` and `npm run dev:client` (Vite on port
 
 `npm test` plays three complete games with bot players, fast-forwarded, and checks the rules hold up (lineups, crown changes, no answers leaking to phones or the TV, reconnects).
 
+`/preview` flips through every TV screen with sample data (arrow keys, or tap the sides). Regenerate the samples with `node server/test/fixtures.js` after changing the engine.
+
 `node server/test/bots.js http://localhost:5000 6` adds six bot players to a running server, so you can watch the TV and host screens on your own.
 
 ## How it plays

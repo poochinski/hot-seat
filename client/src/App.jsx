@@ -1,8 +1,11 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Landing from './screens/Landing';
 import Display from './screens/Display';
 import Host from './screens/Host';
 import Player from './screens/Player';
+
+const Preview = lazy(() => import('./screens/Preview'));
 
 export default function App() {
   return (
@@ -14,6 +17,7 @@ export default function App() {
         <Route path="/display" element={<Display />} />
         <Route path="/tv" element={<Display />} />
         <Route path="/host" element={<Host />} />
+        <Route path="/preview" element={<Suspense fallback={null}><Preview /></Suspense>} />
         <Route path="*" element={<Landing />} />
       </Routes>
     </BrowserRouter>
