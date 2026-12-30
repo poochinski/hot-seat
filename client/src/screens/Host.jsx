@@ -1,0 +1,365 @@
+import { useState } from 'react';
+import { useGame, useTicker, send } from '../socket';
+import { Crown, fmt } from '../components/ui';
+
+const PHASE_LABEL = {
+  lobby: 'Lobby', vote: 'Silent team vote', spin: 'Spinning the reels', ovy: 'Old vs Young intro', read: 'Reading the question',
+  buzz: 'Buzzers are live', answer: 'Answering', steal: 'Steal chance', rescue: 'Team rescue', reveal: 'Answer revealed',
+  deck: 'Picking a deck', foReady: 'Face-Off starting', faceoff: 'Face-Off', result: 'Result', huddle: 'Team Huddle',
+  huddleReview: 'Check the huddle answers', huddleReveal: 'Huddle results', standings: 'End of round', finale: 'Game over',
+};
+
+export default function Host() {
+  const { view, connected } = useGame('host');
+  const now = useTicker(250);
+  if (!view) return <div className="host pt-bg"><div className="pc" style={{ fontSize: 32 }}>Connecting…</div></div>;
+  const secs = view.deadline ? Math.max(0, Math.ceil((view.deadline - now) / 1000)) : null;
+  return (
+    <div className="host pt-bg">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <div className="row" style={{ gap: 14 }}>
+          <div className="pc" style={{ fontSize: 30 }}>HOT SEAT · HOST</div>
+          <span className="pill dark" style={{ fontSize: 14 }}>{PHASE_LABEL[view.phase] || view.phase}{secs !== null ? ` · ${secs}s` : ''}</span>
+          {view.round > 0 && <span className="tiny">Round {view.round} of {view.settings.rounds} · Turn {Math.min(view.turn, view.settings.turnsPerRound)} of {view.settings.turnsPerRound}{view.mult > 1 ? ' · double points' : ''}</span>}
+        </div>
+        <div className="row">
+          {!connected && <span className="pill quiet" style={{ fontSize: 13 }}>Reconnecting…</span>}
+          <a className="tiny" href="/tv" target="_blank" rel="noreferrer" style={{ color: 'var(--cyan)' }}>Open TV screen ↗</a>
+        </div>
+      </div>
+      {view.phase === 'lobby' ? <Lobby view={view} /> : <Live view={view} now={now} />}
+    </div>
+  );
+}
+
+// ─── lobby ───────────────────────────────────────────────────────────────────
+function Lobby({ view }) {
+  const s = view.settings;
+  const players = view.players || [];
+  const canStart = view.teams.every((t) => t.members.length > 0);
+  const setting = (key, label, options) => (
+    <div className="row" style={{ justifyContent: 'space-between' }}>
+      <span className="muted">{label}</span>
+      <div className="row" style={{ gap: 6 }}>
+        {options.map(([val, text]) => (
+          <button key={val} className="btn small" style={{ background: s[key] === val ? 'var(--blue)' : undefined }} onClick={() => send('host:settings', { [key]: val })}>{text}</button>
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <div className="host-grid">
+      <div className="card" style={{ flex: '2 1 520px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <div className="pc" style={{ fontSize: 26 }}>PLAYERS ({players.length})</div>
+          <div className="row">
+            <button className="btn small" onClick={() => send('host:autoBalance')}>Auto-balance by age</button>
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
+          {view.teams.map((t) => (
+            <div key={t.id} className="card" style={{ borderColor: t.color }}>
+              <TeamName team={t} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
+                {players.filter((p) => p.team === t.id).map((p) => (
+                  <div key={p.pid} className="row" style={{ justifyContent: 'space-between', gap: 6 }}>
+                    <span className="row" style={{ gap: 8 }}>
+                      <span className="dot" style={{ background: p.connected ? 'var(--green)' : '#666' }} />
+                      <b>{p.name}</b><span className="tiny">{p.birthYear || 'no year'}</span>
+                    </span>
+                    <span className="row" style={{ gap: 6 }}>
+                      <button className="btn small" onClick={() => send('host:moveTeam', { pid: p.pid, team: t.id === 'A' ? 'B' : 'A' })}>Switch</button>
+                      <button className="btn small ghost" aria-label={`Remove ${p.name}`} onClick={() => { if (window.confirm(`Remove ${p.name}?`)) send('host:kick', { pid: p.pid }); }}>✕</button>
+                    </span>
+                  </div>
+                ))}
+                {!players.some((p) => p.team === t.id) && <span className="tiny">Nobody yet</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="tiny">Players join at <b style={{ color: '#fff' }}>{window.location.origin.replace(/^https?:\/\//, '')}/play</b> or by scanning the QR code on the TV.</div>
+      </div>
+
+      <div className="card" style={{ flex: '1 1 320px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="pc" style={{ fontSize: 26 }}>GAME SETTINGS</div>
+        {setting('rounds', 'Rounds', [[2, '2'], [3, '3'], [4, '4']])}
+        {setting('turnsPerRound', 'Turns per round', [[6, '6'], [8, '8'], [10, '10']])}
+        {setting('voteAt', 'Silent vote opens at', [[2, '2 wins'], [3, '3 wins'], [0, 'Off']])}
+        {setting('legendAt', 'Legend at', [[4, '4'], [5, '5'], [6, '6']])}
+        {setting('faceoffSecs', 'Face-Off clock', [[30, '30s'], [45, '45s'], [60, '60s']])}
+        {setting('huddleSecs', 'Team Huddle time', [[60, '60s'], [90, '90s'], [120, '120s']])}
+        <div className="tiny">About {Math.round((s.rounds * s.turnsPerRound * 1.6) / 5) * 5} minutes. The last round counts double.</div>
+        <button className="btn primary big" disabled={!canStart} onClick={() => send('host:start')}>START THE GAME</button>
+        {!canStart && <div className="tiny">Each team needs at least one player.</div>}
+      </div>
+    </div>
+  );
+}
+
+function TeamName({ team }) {
+  const [name, setName] = useState(team.name);
+  return (
+    <div className="row" style={{ gap: 8 }}>
+      <span className="dot" style={{ background: team.color, width: 14, height: 14 }} />
+      <input className="field" style={{ minHeight: 40, fontSize: 18, padding: '6px 10px', flex: 1 }} value={name} maxLength={16}
+        onChange={(e) => setName(e.target.value)} onBlur={() => send('host:renameTeam', { team: team.id, name })} aria-label="Team name" />
+    </div>
+  );
+}
+
+// ─── live game ───────────────────────────────────────────────────────────────
+function Live({ view, now }) {
+  const [tools, setTools] = useState(false);
+  return (
+    <div className="host-grid">
+      <div style={{ flex: '2 1 560px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <Scoreboard view={view} />
+        <Main view={view} now={now} />
+      </div>
+      <div style={{ flex: '1 1 300px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <Lineups view={view} />
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <button className="btn small" onClick={() => setTools(!tools)}>{tools ? 'Hide host tools' : 'Show host tools'}</button>
+          {tools && <Tools view={view} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Scoreboard({ view }) {
+  return (
+    <div className="row" style={{ gap: 12 }}>
+      {view.teams.map((t) => (
+        <div key={t.id} className="card" style={{ flex: 1, borderColor: t.color, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <div className="tiny">{t.name}</div>
+            <div className="pc" style={{ fontSize: 40, lineHeight: 1 }}>{fmt(t.score)}</div>
+          </div>
+          {view.king?.team === t.id && <div className="row" style={{ gap: 6 }}><Crown /><b>{view.king.name}</b><span className="tiny">×{view.king.streak}</span></div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Matchup({ view }) {
+  const c = view.cur;
+  if (!c?.a || !c?.b) return null;
+  return (
+    <div className="row" style={{ gap: 8, fontSize: 18 }}>
+      <b>{c.a.name}</b><span className="tiny">vs</span><b>{c.b.name}</b>
+      {c.game === 'ovy' && <span className="tiny">({c.ovyMode} on each team)</span>}
+    </div>
+  );
+}
+
+function Main({ view, now }) {
+  const c = view.cur;
+  const p = view.phase;
+  const next = (label, cls = 'primary') => <button className={`btn big ${cls}`} onClick={() => send('host:next')}>{label}</button>;
+
+  if (p === 'standings') {
+    return <div className="card">{<StandingsInfo view={view} />}{next(`START ROUND ${view.round + 1} ▶`)}</div>;
+  }
+  if (p === 'finale') {
+    return (
+      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="pc" style={{ fontSize: 30 }}>GAME OVER</div>
+        <div className="muted">The TV is showing the winner and awards.</div>
+        <button className="btn primary big" onClick={() => send('host:lobby')}>NEW GAME (SAME PLAYERS)</button>
+      </div>
+    );
+  }
+  if (!c) return null;
+
+  return (
+    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <div className="pc" style={{ fontSize: 28 }}>{c.label.toUpperCase()}{c.decade && c.game !== 'faceoff' ? ` · ${c.decade} · ${c.topic}` : ''}</div>
+        <Matchup view={view} />
+      </div>
+
+      {p === 'vote' && c.vote && (
+        <>
+          <div className="muted">Everyone except the two in the seat is voting on their phone.</div>
+          {view.teams.map((t) => <div key={t.id}>{t.name}: {c.vote.lockedCount[t.id]} of {c.vote.voterCount[t.id]} locked in</div>)}
+          {next('CLOSE THE VOTE NOW', '')}
+        </>
+      )}
+      {(p === 'spin' || p === 'ovy') && <div className="muted">The TV is spinning… the game continues on its own.</div>}
+
+      {c.q && <QuestionCard view={view} />}
+
+      {p === 'read' && next('OPEN BUZZERS NOW')}
+      {p === 'buzz' && <><div className="muted">Waiting for a buzz… if nobody buzzes, it goes to a team rescue.</div>{next('NOBODY BUZZED → TEAM RESCUE', '')}</>}
+      {(p === 'answer' || p === 'steal') && (
+        <>
+          <div className="muted"><b style={{ color: '#fff' }}>{c.duel.answerer === c.a.pid ? c.a.name : c.b.name}</b> {p === 'steal' ? 'can steal.' : 'buzzed in.'} They answer on their phone, or tap what they said out loud:</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 8 }}>
+            {c.q.options.map((o, i) => (
+              <button key={i} className={'btn' + (i === c.q.correct ? ' green' : '')} disabled={c.duel.eliminated.includes(i)} onClick={() => send('host:answerFor', { idx: i })}>{'ABCD'[i]}. {o}</button>
+            ))}
+          </div>
+        </>
+      )}
+      {p === 'rescue' && <><div className="muted">Team rescue: each team locks one answer on any phone. {view.teams.map((t) => `${t.name}: ${c.duel.rescueLocked[t.id] ? 'locked ✓' : 'thinking'}`).join(' · ')}</div>{next('CLOSE THE RESCUE', '')}</>}
+
+      {p === 'deck' && (
+        <>
+          <div className="muted">{(c.picker === c.a.pid ? c.a : c.b).name} is picking a deck on their phone. You can pick for them:</div>
+          <div className="row">{c.deckChoices.map((d) => <button key={d.id} className="btn" onClick={() => send('host:deck', { deckId: d.id })}>{d.icon} {d.name}</button>)}</div>
+        </>
+      )}
+      {(p === 'foReady' || p === 'faceoff') && <FaceOffControls view={view} now={now} />}
+      {(p === 'huddle' || p === 'huddleReview') && <HuddleControls view={view} />}
+
+      {(p === 'reveal' || p === 'result' || p === 'huddleReveal') && view.result && (
+        <>
+          <div className="pc" style={{ fontSize: 30 }}>{view.result.headline}</div>
+          <div className="muted">{view.result.sub}</div>
+          <div className="row">{view.result.lines.map((l, i) => <span key={i} className="pill dark" style={{ fontSize: 13 }}>{l.pts > 0 ? '+' : ''}{l.pts} {view.teams.find((t) => t.id === l.team)?.name} · {l.label}</span>)}</div>
+          {next(view.turn >= view.settings.turnsPerRound ? (view.round >= view.settings.rounds ? 'SEE THE FINAL RESULTS ▶' : 'END OF ROUND ▶') : 'NEXT TURN ▶')}
+        </>
+      )}
+    </div>
+  );
+}
+
+function QuestionCard({ view }) {
+  const q = view.cur.q;
+  return (
+    <div style={{ background: 'rgba(5,8,32,.6)', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ fontSize: 20, fontWeight: 700 }}>{q.text}</div>
+      {q.options.map((o, i) => (
+        <div key={i} style={{ fontSize: 17, color: i === q.correct ? 'var(--green)' : 'var(--ink-2)', fontWeight: i === q.correct ? 700 : 500 }}>
+          {'ABCD'[i]}. {o} {i === q.correct ? ' ✓ answer' : ''}
+        </div>
+      ))}
+      {q.fact && <div className="tiny">Fun fact for the reveal: {q.fact}</div>}
+    </div>
+  );
+}
+
+function FaceOffControls({ view, now }) {
+  const c = view.cur;
+  const f = c.fo;
+  const ready = view.phase === 'foReady';
+  const active = f.active === c.a.pid ? c.a : c.b;
+  const rem = (pid) => {
+    const base = f.clocks[pid] || 0;
+    if (!f.running || pid !== f.active) return base;
+    return Math.max(0, base - (now - view.serverNow) * (f.speed || 1));
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        {[c.a, c.b].map((pl) => (
+          <div key={pl.pid} style={{ fontSize: 18, fontWeight: pl.pid === f.active ? 800 : 500, color: pl.pid === f.active ? '#fff' : 'var(--ink-3)' }}>
+            {pl.name}: {(rem(pl.pid) / 1000).toFixed(1)}s
+          </div>
+        ))}
+      </div>
+      {ready ? <div className="pc" style={{ fontSize: 26 }}>Starting… {active.name} goes first</div> : (
+        <>
+          <div className="tiny">{active.name} is up. The picture is:</div>
+          <div className="row" style={{ gap: 14 }}>
+            <span style={{ fontSize: 64 }}>{f.emoji}</span>
+            <div>
+              <div className="pc" style={{ fontSize: 44, lineHeight: 1 }}>{(f.name || '').toUpperCase()}</div>
+              {f.alias?.length > 0 && <div className="tiny">Also OK: {f.alias.join(', ')}</div>}
+              <div className="tiny">Next: {f.next}</div>
+            </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
+            <button className="btn green big" style={{ minHeight: 110, fontSize: 34 }} disabled={f.passing} onClick={() => send('host:foCorrect')}>✓ CORRECT</button>
+            <button className="btn red big" style={{ minHeight: 110, fontSize: 28 }} disabled={f.passing} onClick={() => send('host:foPass')}>PASS</button>
+          </div>
+          <div className="tiny">Correct switches the clock to the other player. Pass shows the answer for 3 seconds while their clock keeps running.</div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function HuddleControls({ view }) {
+  const c = view.cur;
+  const h = c.huddle;
+  const review = view.phase === 'huddleReview';
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ fontSize: 20, fontWeight: 700 }}>{h.prompt}</div>
+      {review && <div className="muted">Green answers matched automatically. Tap any close answer the game missed to count it, then reveal.</div>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+        {view.teams.map((t) => (
+          <div key={t.id} className="card" style={{ borderColor: t.color, padding: 10 }}>
+            <b>{t.name}</b> <span className="tiny">({h.counts[t.id]} answers)</span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
+              {(h.lists?.[t.id] || []).map((e) => {
+                const ok = e.match >= 0;
+                const color = e.struck ? '#777' : ok ? 'var(--green)' : e.accepted ? 'var(--gold)' : 'var(--ink-2)';
+                return (
+                  <button key={e.id} className="btn small" disabled={!review || e.struck || ok} onClick={() => send('host:huddleAccept', { team: t.id, id: e.id })}
+                    style={{ justifyContent: 'flex-start', textAlign: 'left', color, textDecoration: e.struck ? 'line-through' : 'none', opacity: 1 }}>
+                    {ok ? '✓ ' : e.accepted ? '★ ' : ''}{e.text} <span className="tiny"> · {e.by}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+      <button className="btn big primary" onClick={() => send('host:next')}>{review ? 'REVEAL THE ANSWERS ▶' : "TIME'S UP (END EARLY)"}</button>
+    </div>
+  );
+}
+
+function StandingsInfo({ view }) {
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <div className="pc" style={{ fontSize: 30 }}>END OF ROUND {view.round}</div>
+      <div className="muted">{view.round + 1 === view.settings.rounds ? 'Next is the final round: all points double.' : 'Scores are on the TV.'}</div>
+    </div>
+  );
+}
+
+function Lineups({ view }) {
+  return (
+    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="pc" style={{ fontSize: 22 }}>LINEUPS</div>
+      {view.teams.map((t) => (
+        <div key={t.id}>
+          <div className="tiny" style={{ color: t.color, fontWeight: 700 }}>{t.name}{view.king?.team === t.id ? ` · 👑 ${view.king.name}` : ''}</div>
+          <div style={{ fontSize: 15, lineHeight: 1.5 }}>
+            {t.lineup.map((p, i) => <span key={p.pid} style={{ opacity: p.connected ? 1 : 0.4 }}>{i ? ' → ' : ''}{p.name}</span>)}
+          </div>
+        </div>
+      ))}
+      <div className="tiny">Faded names are offline. They're skipped until their phone reconnects.</div>
+    </div>
+  );
+}
+
+function Tools({ view }) {
+  const [team, setTeam] = useState('A');
+  const c = view.cur;
+  const canVoid = c?.q && ['read', 'buzz', 'answer', 'steal', 'rescue'].includes(view.phase);
+  const canSwap = c?.isCrownGame && view.king && ['vote', 'spin', 'read', 'deck'].includes(view.phase);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <button className="btn small" disabled={!canVoid} onClick={() => send('host:void')}>New question (same players)</button>
+      <button className="btn small" disabled={!canSwap} onClick={() => send('host:swapChallenger')}>Swap the challenger (send to back of line)</button>
+      <button className="btn small" onClick={() => { if (window.confirm('Skip this turn? No points are awarded.')) send('host:skipTurn'); }}>Skip this turn</button>
+      <div className="row" style={{ gap: 6 }}>
+        {view.teams.map((t) => <button key={t.id} className="btn small" style={{ background: team === t.id ? t.color : undefined, color: team === t.id ? '#050820' : undefined }} onClick={() => setTeam(t.id)}>{t.name}</button>)}
+      </div>
+      <div className="row" style={{ gap: 6 }}>
+        {[-100, -50, 50, 100].map((d) => <button key={d} className="btn small" onClick={() => send('host:adjust', { team, delta: d })}>{d > 0 ? '+' : ''}{d}</button>)}
+      </div>
+      <div className="tiny">Score fixes and the −50 blurt penalty go to the selected team.</div>
+      <button className="btn small" onClick={() => { if (window.confirm('End the game now and show the final scores?')) send('host:endGame'); }}>End game now</button>
+      <button className="btn small red" onClick={() => { if (window.confirm('Go back to the lobby? Scores reset, players stay.')) send('host:lobby'); }}>Back to lobby</button>
+    </div>
+  );
+}

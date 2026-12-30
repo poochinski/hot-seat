@@ -1,0 +1,117 @@
+const express = require('express');
+const http = require('http');
+const path = require('path');
+const { Server } = require('socket.io');
+const { Game } = require('./game');
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: '*' }, pingInterval: 10000, pingTimeout: 8000 });
+
+// ─── broadcast: every socket gets its own view (no answers leak to phones/TV) ─
+let pending = false;
+function broadcast() {
+  if (pending) return;
+  pending = true;
+  setImmediate(() => {
+    pending = false;
+    for (const [, s] of io.of('/').sockets) sendView(s);
+  });
+}
+
+function sendView(s) {
+  if (!s.data.role) return;
+  try {
+    s.emit('view', game.view(s.data.role, s.data.pid));
+  } catch (e) {
+    console.error('[view]', e);
+  }
+}
+
+const game = new Game(broadcast);
+
+// ─── sockets ──────────────────────────────────────────────────────────────────
+const ROLES = new Set(['host', 'display', 'player']);
+
+io.on('connection', (socket) => {
+  socket.on('hello', ({ role, pid } = {}) => {
+    const prevPid = socket.data.pid;
+    socket.data.role = ROLES.has(role) ? role : 'player';
+    socket.data.pid = typeof pid === 'string' ? pid.slice(0, 40) : null;
+    if (socket.data.role === 'player' && socket.data.pid && socket.data.pid !== prevPid) {
+      if (prevPid) game.detach(prevPid);
+      game.attach(socket.data.pid);
+    }
+    sendView(socket);
+    broadcast();
+  });
+
+  socket.on('time:ping', (t0, ack) => {
+    if (typeof ack === 'function') ack({ t0, server: Date.now() });
+  });
+
+  const asPlayer = (event, fn) => {
+    socket.on(event, (payload = {}) => {
+      const pid = socket.data.pid;
+      if (socket.data.role !== 'player' || !pid) return;
+      game.safe(() => fn(pid, payload || {}));
+    });
+  };
+
+  const asHost = (event, fn) => {
+    socket.on(event, (payload = {}) => {
+      if (socket.data.role !== 'host') return;
+      game.safe(() => fn(payload || {}));
+    });
+  };
+
+  // players
+  asPlayer('player:join', (pid, { name, birthYear }) => game.join(pid, name, birthYear));
+  asPlayer('player:buzz', (pid, { armId, rt }) => game.buzz(pid, armId, rt));
+  asPlayer('player:answer', (pid, { idx }) => {
+    if (game.phase === 'rescue') game.rescueAnswer(pid, idx);
+    else game.answer(pid, idx);
+  });
+  asPlayer('player:vote', (pid, { alloc }) => game.castVote(pid, alloc));
+  asPlayer('player:voteLock', (pid) => game.lockVote(pid));
+  asPlayer('player:deck', (pid, { deckId }) => game.chooseDeck(pid, deckId));
+  asPlayer('player:huddleAdd', (pid, { text }) => game.huddleAdd(pid, text));
+  asPlayer('player:huddleToggle', (pid, { id }) => game.huddleToggle(pid, id));
+
+  // host
+  asHost('host:settings', (s) => game.updateSettings(s));
+  asHost('host:renameTeam', ({ team, name }) => game.renameTeam(team, name));
+  asHost('host:moveTeam', ({ pid, team }) => game.moveTeam(pid, team));
+  asHost('host:autoBalance', () => game.autoBalance());
+  asHost('host:kick', ({ pid }) => game.kick(pid));
+  asHost('host:start', () => game.start());
+  asHost('host:next', () => game.hostNext());
+  asHost('host:answerFor', ({ idx }) => game.hostAnswer(idx));
+  asHost('host:void', () => game.voidQuestion());
+  asHost('host:skipTurn', () => game.skipTurn());
+  asHost('host:swapChallenger', () => game.swapChallenger());
+  asHost('host:deck', ({ deckId }) => game.chooseDeck(null, deckId, true));
+  asHost('host:foCorrect', () => game.foCorrect());
+  asHost('host:foPass', () => game.foPass());
+  asHost('host:huddleAccept', ({ team, id }) => game.hostHuddleAccept(team, id));
+  asHost('host:adjust', ({ team, delta }) => game.adjust(team, delta));
+  asHost('host:endGame', () => game.finale());
+  asHost('host:lobby', () => game.backToLobby());
+
+  socket.on('disconnect', () => {
+    if (socket.data.role === 'player' && socket.data.pid) {
+      game.detach(socket.data.pid);
+      broadcast();
+    }
+  });
+});
+
+// ─── http ─────────────────────────────────────────────────────────────────────
+app.get('/health', (req, res) => res.json({ ok: true, phase: game.phase, players: game.players.size }));
+
+const clientBuild = path.join(__dirname, '../client/dist');
+app.use(express.static(clientBuild));
+app.get('/{*path}', (req, res) => res.sendFile(path.join(clientBuild, 'index.html')));
+
+const PORT = process.env.PORT || 5000;
+server.listen(PORT, () => console.log(`Hot Seat server running on http://localhost:${PORT}`));

@@ -1,0 +1,63 @@
+# Hot Seat
+
+A two-team, king-of-the-hill party trivia game. The TV shows the game, the host runs it from an iPad, and everyone plays on their phone.
+
+| Screen | Address | Who |
+| --- | --- | --- |
+| TV | `/tv` | A laptop plugged into the TV, browser full screen |
+| Host | `/host` | The host's iPad |
+| Players | `/play` | Everyone's phone (scan the QR code on the TV) |
+
+Built with React + Vite (client) and Node + Express + Socket.IO (server). One Railway service serves both. No database: the game lives in the server's memory.
+
+## Deploy on Railway
+
+1. In Railway: **New Project → Deploy from GitHub repo → `poochinski/hot-seat`**.
+2. Railway runs `npm run build` and then `npm start` from the root `package.json`. No environment variables are needed.
+3. **Settings → Networking → Generate Domain** to get the public URL.
+4. Open `https://<your-domain>/tv` on the TV laptop and `https://<your-domain>/host` on the iPad. Players scan the QR code.
+
+Railway redeploys on every push to `main`. A redeploy restarts the server and ends any game in progress, so don't push during the party.
+
+## Run it locally
+
+```bash
+npm run build      # installs server + client and builds the client
+npm start          # http://localhost:5000
+```
+
+For development, run `npm run dev:server` and `npm run dev:client` (Vite on port 5173 talks to the server on 5000).
+
+`npm test` plays three complete games with bot players, fast-forwarded, and checks the rules hold up (lineups, crown changes, no answers leaking to phones or the TV, reconnects).
+
+`node server/test/bots.js http://localhost:5000 6` adds six bot players to a running server, so you can watch the TV and host screens on your own.
+
+## How it plays
+
+- **Two teams**, 4–10 players each. Each team has a lineup. The player at the front is on deck.
+- **The King** holds the throne. Every challenger comes from the other team. Win and you stay; lose and you go to the back of your line.
+- **The slot machine** picks each turn: GAME · DECADE · TOPIC. Each round deals its games from a shuffled bag (for 8 turns: 5 Spin Trivia, 1 Face-Off, 1 Team Huddle, 1 Old vs Young), and the first turn is always Spin Trivia.
+- **Spin Trivia:** buzzer duel on the two hot-seat phones. Wrong answer = −50 and the other player gets a steal. If both miss or nobody buzzes, each team gets 20 seconds to talk and lock one answer (+50 each if right).
+- **Face-Off:** picture naming with a chess clock (45 s each by default). The host taps ✓ or PASS on the iPad. First clock to zero loses. Moves the crown.
+- **Team Huddle:** both teams talk and type a shared "name as many as you can" list. +25 per correct answer. The host can count close answers the game didn't match.
+- **Old vs Young:** each team's oldest (or youngest) player duels on a topic from the other generation. Points only.
+- **Silent vote:** once a King has 2 straight wins, everyone not in the seat votes on their phone, in silence, to tilt the next spin. Each team counts as half the crowd. Crowd power: 40% at 2 wins, 60% at 3, 75% at 4+.
+- **Bounty:** knocking off a King with 2+ wins pays 50 × their streak. **Legend:** 5 straight wins = +250, and the throne empties.
+- **Quiet rules:** the bench doesn't help unless the screen says HUDDLE. The host has a −50 score button for blurting.
+- The last round counts double.
+
+## Host tips
+
+- Phones keep their seat if they lock or lose Wi-Fi. They rejoin by opening the page again.
+- If someone says the answer out loud instead of tapping, the host can tap it for them.
+- Host tools (on the iPad): new question, swap the challenger, skip the turn, fix scores, end the game, back to the lobby.
+
+## Adding questions
+
+All content lives in `server/data/`:
+
+- `trivia.js`: `{ d: "'80s", t: 'Movies', q: 'Question?', a: ['Correct', 'Wrong 1', 'Wrong 2', 'Wrong 3'], f: 'Optional fun fact' }`. The first answer is always the correct one; the game shuffles them. Decades: `'50s '60s '70s '80s '90s 2000s 2010s 2020s`. Topics: `Music Movies TV Sports News Pop Culture`.
+- `huddle.js`: a prompt plus a list of answers, each with optional `alias` spellings. Matching already ignores "the", plurals, punctuation and one typo.
+- `faceoff.js`: picture decks. Each picture is an emoji with its name.
+
+Excel / Google Sheets import is on the list for after the first test.

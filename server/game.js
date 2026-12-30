@@ -1,0 +1,1075 @@
+// Hot Seat game engine. The server owns all state; screens only send intents.
+const { TRIVIA } = require('./data/trivia');
+const { HUDDLE } = require('./data/huddle');
+const { DECKS } = require('./data/faceoff');
+const { keyOf, findAnswer } = require('./match');
+
+const DECADES = ["'50s", "'60s", "'70s", "'80s", "'90s", '2000s', '2010s', '2020s'];
+const TOPICS = ['Music', 'Movies', 'TV', 'Sports', 'News', 'Pop Culture'];
+const GAME_LABEL = { trivia: 'Spin Trivia', faceoff: 'Face-Off', huddle: 'Team Huddle', ovy: 'Old vs Young' };
+const CROWN_GAMES = new Set(['trivia', 'faceoff']);
+
+const POINTS = {
+  correct: 100, wrongBuzz: -50, steal: 100, rescue: 50, defense: 50,
+  bountyPer: 50, faceoff: 200, huddleItem: 25, ovy: 100, legend: 250, penalty: -50,
+};
+
+// HOTSEAT_SPEED speeds every timer up for automated tests (1 = real time).
+const SPEED = Math.max(1, Number(process.env.HOTSEAT_SPEED || 1));
+const dur = (ms) => Math.round(ms / SPEED);
+
+const SPIN_MS = 5200; // reels land at ~3.4s, then the result stays up for a moment
+const OVY_INTRO_MS = 5500;
+const FO_READY_MS = 3500;
+const PASS_MS = 3000;
+const BUZZ_WINDOW_MS = 300;
+
+const DEFAULTS = {
+  rounds: 3, turnsPerRound: 8, voteAt: 2, legendAt: 5,
+  buzzSecs: 10, answerSecs: 15, stealSecs: 12, rescueSecs: 20,
+  voteSecs: 25, huddleSecs: 90, faceoffSecs: 45, deckPickSecs: 15,
+};
+
+const TEAM_DEFAULTS = [
+  { id: 'A', name: 'Fireworks', color: '#FF3EC8' },
+  { id: 'B', name: 'Countdown', color: '#3DE1FF' },
+];
+
+function rid() { return Math.random().toString(36).slice(2, 10); }
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+
+class Game {
+  constructor(onChange) {
+    this.onChange = onChange || (() => {});
+    this.timers = {};
+    this.settings = { ...DEFAULTS };
+    this.players = new Map();
+    this.teams = TEAM_DEFAULTS.map((t) => ({ ...t, score: 0, lineup: [] }));
+    this.usedQ = new Set();
+    this.usedH = new Set();
+    this.usedDecks = [];
+    this.resetPlay();
+  }
+
+  // ─── plumbing ───────────────────────────────────────────────────────────────
+  changed() { this.onChange(); }
+
+  safe(fn) {
+    try { fn(); } catch (e) { console.error('[game]', e); }
+    this.changed();
+  }
+
+  clear(name) {
+    if (this.timers[name]) { clearTimeout(this.timers[name]); clearInterval(this.timers[name]); }
+    delete this.timers[name];
+  }
+
+  clearAll() { Object.keys(this.timers).forEach((k) => this.clear(k)); }
+
+  setPhase(phase, ms, onTimeout) {
+    this.clear('phase');
+    this.phase = phase;
+    this.deadline = ms ? Date.now() + ms : null;
+    if (ms && onTimeout) this.timers.phase = setTimeout(() => this.safe(onTimeout), ms);
+  }
+
+  resetPlay() {
+    this.clearAll();
+    this.phase = 'lobby';
+    this.deadline = null;
+    this.round = 0;
+    this.turn = 0;
+    this.bag = [];
+    this.king = null;
+    this.cur = null;
+    this.result = null;
+    this.retry = new Set();
+    this.legends = [];
+    this.history = [];
+    this.teams.forEach((t) => { t.score = 0; t.lineup = []; });
+    this.players.forEach((p) => { p.stats = freshStats(); });
+  }
+
+  get mult() { return this.round > 0 && this.round === this.settings.rounds ? 2 : 1; }
+  team(id) { return this.teams.find((t) => t.id === id); }
+  other(id) { return id === 'A' ? 'B' : 'A'; }
+  p(pid) { return this.players.get(pid); }
+  name(pid) { return this.p(pid)?.name || '???'; }
+
+  // ─── players & teams ────────────────────────────────────────────────────────
+  attach(pid) {
+    const p = this.p(pid);
+    if (!p) return;
+    p.sockets = (p.sockets || 0) + 1;
+    p.connected = true;
+  }
+
+  detach(pid) {
+    const p = this.p(pid);
+    if (!p) return;
+    p.sockets = Math.max(0, (p.sockets || 1) - 1);
+    p.connected = p.sockets > 0;
+  }
+
+  join(pid, name, birthYear) {
+    if (!pid) return;
+    const cleanName = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+    if (!cleanName) return;
+    const year = Number(birthYear);
+    const nowYear = new Date().getFullYear();
+    const cleanYear = Number.isInteger(year) && year >= 1915 && year <= nowYear ? year : null;
+    const existing = this.p(pid);
+    if (existing) {
+      existing.name = cleanName;
+      existing.birthYear = cleanYear;
+      return;
+    }
+    if (this.players.size >= 40) return;
+    const counts = this.teams.map((t) => [...this.players.values()].filter((p) => p.team === t.id).length);
+    const team = counts[0] <= counts[1] ? 'A' : 'B';
+    this.players.set(pid, {
+      pid, name: cleanName, birthYear: cleanYear, team, connected: true, sockets: 1, stats: freshStats(),
+      joinedAt: Date.now(),
+    });
+    if (this.phase !== 'lobby') this.team(team).lineup.push(pid);
+  }
+
+  members(teamId) { return [...this.players.values()].filter((p) => p.team === teamId); }
+
+  removeFromLineups(pid) {
+    this.teams.forEach((t) => { t.lineup = t.lineup.filter((x) => x !== pid); });
+  }
+
+  toBack(pid) {
+    const p = this.p(pid);
+    if (!p) return;
+    const t = this.team(p.team);
+    t.lineup = t.lineup.filter((x) => x !== pid);
+    t.lineup.push(pid);
+  }
+
+  onDeck(teamId) {
+    const t = this.team(teamId);
+    const kingPid = this.king?.pid;
+    const list = t.lineup.filter((pid) => this.p(pid) && pid !== kingPid);
+    return list.find((pid) => this.p(pid).connected) || list[0] || null;
+  }
+
+  moveTeam(pid, teamId) {
+    const p = this.p(pid);
+    if (!p || !this.team(teamId) || p.team === teamId) return;
+    if (this.king?.pid === pid) return;
+    if (this.cur && (this.cur.a === pid || this.cur.b === pid) && this.phase !== 'lobby') return;
+    p.team = teamId;
+    if (this.phase !== 'lobby') {
+      this.removeFromLineups(pid);
+      this.team(teamId).lineup.push(pid);
+    }
+  }
+
+  autoBalance() {
+    if (this.phase !== 'lobby') return;
+    const ps = [...this.players.values()];
+    const years = ps.map((p) => p.birthYear).filter(Boolean).sort((a, b) => a - b);
+    const median = years.length ? years[Math.floor(years.length / 2)] : 1990;
+    const sorted = shuffle(ps).sort((a, b) => (a.birthYear || median) - (b.birthYear || median));
+    // snake draft by age: A B B A A B B A ...
+    sorted.forEach((p, i) => { p.team = (i % 4 === 0 || i % 4 === 3) ? 'A' : 'B'; });
+  }
+
+  kick(pid) {
+    const p = this.p(pid);
+    if (!p) return;
+    const inSeat = this.cur && (this.cur.a === pid || this.cur.b === pid);
+    this.players.delete(pid);
+    this.removeFromLineups(pid);
+    if (this.king?.pid === pid) this.king = null;
+    this.retry.delete(pid);
+    if (inSeat && !['lobby', 'standings', 'finale', 'reveal', 'result', 'huddleReveal'].includes(this.phase)) {
+      this.skipTurn('A player in the seat left the game.');
+    }
+  }
+
+  renameTeam(teamId, name) {
+    const t = this.team(teamId);
+    const clean = String(name || '').trim().slice(0, 16);
+    if (t && clean) t.name = clean;
+  }
+
+  updateSettings(s) {
+    if (!s || typeof s !== 'object') return;
+    const allowed = {
+      rounds: [1, 6], turnsPerRound: [4, 12], voteAt: [0, 4], legendAt: [3, 8],
+      huddleSecs: [30, 180], faceoffSecs: [20, 90], answerSecs: [5, 30], rescueSecs: [10, 40],
+    };
+    Object.entries(allowed).forEach(([k, [lo, hi]]) => {
+      if (s[k] !== undefined && Number.isFinite(Number(s[k]))) this.settings[k] = clamp(Math.round(Number(s[k])), lo, hi);
+    });
+  }
+
+  // ─── game flow ──────────────────────────────────────────────────────────────
+  start() {
+    if (this.phase !== 'lobby') return;
+    const A = this.members('A');
+    const B = this.members('B');
+    if (!A.length || !B.length) return;
+    this.resetPlay();
+    this.teams.forEach((t) => { t.lineup = shuffle(this.members(t.id).map((p) => p.pid)); });
+    this.round = 1;
+    this.turn = 0;
+    this.bag = this.buildBag(true);
+    this.nextTurn();
+  }
+
+  buildBag(firstRound) {
+    const t = this.settings.turnsPerRound;
+    const haveYears = [...this.players.values()].some((p) => p.birthYear);
+    const huddle = Math.max(1, Math.round(t / 8));
+    const faceoff = Math.max(1, Math.round(t / 8));
+    const ovy = haveYears && t >= 6 ? Math.max(1, Math.round(t / 8)) : 0;
+    const trivia = Math.max(1, t - huddle - faceoff - ovy);
+    const base = [
+      ...Array(trivia).fill('trivia'), ...Array(faceoff).fill('faceoff'),
+      ...Array(huddle).fill('huddle'), ...Array(ovy).fill('ovy'),
+    ];
+    const last = this.history.length ? this.history[this.history.length - 1].game : null;
+    for (let tries = 0; tries < 300; tries++) {
+      const bag = shuffle(base);
+      if (firstRound && bag[0] !== 'trivia') continue;
+      if (bag[0] !== 'trivia' && last && last !== 'trivia' && bag[0] === last) continue;
+      let ok = true;
+      for (let i = 1; i < bag.length; i++) {
+        if (bag[i] !== 'trivia' && bag[i] === bag[i - 1]) { ok = false; break; }
+        if (bag[i] === 'huddle' && bag[i - 1] === 'ovy') { ok = false; break; }
+      }
+      if (ok) return bag;
+    }
+    return base;
+  }
+
+  nextTurn() {
+    this.clearAll();
+    this.result = null;
+    this.turn += 1;
+    if (this.turn > this.settings.turnsPerRound) {
+      if (this.round >= this.settings.rounds) return this.finale();
+      return this.setPhase('standings');
+    }
+    if (!this.bag.length) this.bag = this.buildBag(false);
+    let game = this.bag.shift();
+    if (game === 'ovy' && !this.canOvy()) game = 'trivia';
+    this.cur = { id: rid(), game };
+
+    if (game === 'huddle') return this.setupHuddle();
+    if (game === 'ovy') return this.setupOvy();
+
+    const [a, b] = this.crownPair();
+    if (!a || !b) return this.skipTurn('Each team needs at least one player.');
+    this.cur.a = a;
+    this.cur.b = b;
+    this.cur.kingAtStart = this.king ? { ...this.king } : null;
+
+    if (game === 'faceoff') {
+      this.cur.decade = pick(DECADES);
+      this.cur.topic = pick(TOPICS);
+      return this.startSpin();
+    }
+    if (this.king && this.settings.voteAt > 0 && this.king.streak >= this.settings.voteAt) return this.startVote();
+    const combo = pick(this.availableCombos());
+    this.useQuestion(combo.decade, combo.topic);
+    this.startSpin();
+  }
+
+  nextRound() {
+    if (this.phase !== 'standings') return;
+    this.round += 1;
+    this.turn = 0;
+    this.bag = this.buildBag(false);
+    this.nextTurn();
+  }
+
+  crownPair() {
+    if (this.king && this.p(this.king.pid)) {
+      return [this.king.pid, this.onDeck(this.other(this.king.team))];
+    }
+    this.king = null;
+    return [this.onDeck('A'), this.onDeck('B')];
+  }
+
+  skipTurn(reason) {
+    this.clearAll();
+    this.result = { kind: 'skip', headline: 'Turn skipped', sub: reason || 'The host skipped this turn.', lines: [] };
+    this.setPhase('result');
+  }
+
+  // ─── questions ──────────────────────────────────────────────────────────────
+  availableCombos(decades) {
+    const seen = new Map();
+    TRIVIA.forEach((q, i) => {
+      if (this.usedQ.has(i)) return;
+      if (decades && !decades.includes(q.d)) return;
+      seen.set(q.d + '|' + q.t, { decade: q.d, topic: q.t });
+    });
+    if (!seen.size) {
+      if (decades) return this.availableCombos();
+      this.usedQ.clear();
+      return this.availableCombos();
+    }
+    return [...seen.values()];
+  }
+
+  useQuestion(decade, topic) {
+    let pool = TRIVIA.map((q, i) => i).filter((i) => !this.usedQ.has(i) && TRIVIA[i].d === decade && TRIVIA[i].t === topic);
+    if (!pool.length) pool = TRIVIA.map((q, i) => i).filter((i) => !this.usedQ.has(i) && TRIVIA[i].d === decade);
+    if (!pool.length) pool = TRIVIA.map((q, i) => i).filter((i) => !this.usedQ.has(i));
+    if (!pool.length) { this.usedQ.clear(); pool = TRIVIA.map((q, i) => i); }
+    const idx = pick(pool);
+    this.usedQ.add(idx);
+    const src = TRIVIA[idx];
+    const order = shuffle([0, 1, 2, 3]);
+    this.cur.decade = src.d;
+    this.cur.topic = src.t;
+    this.cur.q = {
+      id: rid(), decade: src.d, topic: src.t, text: src.q,
+      options: order.map((o) => src.a[o]), correct: order.indexOf(0), fact: src.f || null,
+    };
+  }
+
+  // ─── silent team vote ──────────────────────────────────────────────────────
+  startVote() {
+    const options = shuffle(this.availableCombos()).slice(0, 4);
+    if (options.length < 2) {
+      const combo = options[0] || pick(this.availableCombos());
+      this.useQuestion(combo.decade, combo.topic);
+      return this.startSpin();
+    }
+    this.cur.vote = { options, alloc: {}, locked: [], weights: null, chosen: null, power: this.crowdPower() };
+    this.setPhase('vote', dur(this.settings.voteSecs * 1000), () => this.closeVote());
+  }
+
+  crowdPower() {
+    const s = this.king?.streak || 0;
+    if (s >= 4) return 0.75;
+    if (s >= 3) return 0.6;
+    return 0.4;
+  }
+
+  voters() {
+    if (!this.cur) return [];
+    return [...this.players.values()].filter((p) => p.connected && p.pid !== this.cur.a && p.pid !== this.cur.b);
+  }
+
+  castVote(pid, alloc) {
+    if (this.phase !== 'vote' || !this.cur?.vote) return;
+    if (!this.voters().some((p) => p.pid === pid)) return;
+    const v = this.cur.vote;
+    if (v.locked.includes(pid)) return;
+    const clean = {};
+    let total = 0;
+    Object.entries(alloc || {}).forEach(([k, n]) => {
+      const i = Number(k);
+      const c = Math.max(0, Math.min(2, Math.floor(Number(n) || 0)));
+      if (Number.isInteger(i) && i >= 0 && i < v.options.length && c > 0 && total + c <= 2) {
+        clean[i] = c;
+        total += c;
+      }
+    });
+    v.alloc[pid] = clean;
+  }
+
+  lockVote(pid) {
+    if (this.phase !== 'vote' || !this.cur?.vote) return;
+    const v = this.cur.vote;
+    if (!v.alloc[pid] || !Object.keys(v.alloc[pid]).length) return;
+    if (!v.locked.includes(pid)) v.locked.push(pid);
+    const voters = this.voters().map((p) => p.pid);
+    if (voters.length && voters.every((x) => v.locked.includes(x))) this.closeVote();
+  }
+
+  closeVote() {
+    if (this.phase !== 'vote') return;
+    const v = this.cur.vote;
+    const n = v.options.length;
+    const share = Array(n).fill(0);
+    const teamTotals = {};
+    ['A', 'B'].forEach((tid) => {
+      const tc = Array(n).fill(0);
+      Object.entries(v.alloc).forEach(([pid, alloc]) => {
+        if (this.p(pid)?.team !== tid) return;
+        Object.entries(alloc).forEach(([i, c]) => { tc[Number(i)] += c; });
+      });
+      teamTotals[tid] = tc;
+    });
+    const voting = ['A', 'B'].filter((tid) => teamTotals[tid].some((x) => x > 0));
+    voting.forEach((tid) => {
+      const tt = teamTotals[tid].reduce((s, x) => s + x, 0);
+      teamTotals[tid].forEach((x, i) => { share[i] += x / tt / voting.length; });
+    });
+    const C = voting.length ? v.power : 0;
+    const weights = share.map((s) => (1 - C) / n + C * s);
+    let r = Math.random();
+    let chosen = n - 1;
+    for (let i = 0; i < n; i++) { r -= weights[i]; if (r <= 0) { chosen = i; break; } }
+    v.weights = weights;
+    v.chosen = chosen;
+    v.teamTotals = teamTotals;
+    const opt = v.options[chosen];
+    this.useQuestion(opt.decade, opt.topic);
+    this.startSpin();
+  }
+
+  // ─── spin ───────────────────────────────────────────────────────────────────
+  startSpin() {
+    const c = this.cur;
+    c.spin = { id: rid(), game: c.game, decade: c.decade, topic: c.topic };
+    this.setPhase('spin', dur(SPIN_MS), () => this.afterSpin());
+  }
+
+  afterSpin() {
+    const g = this.cur.game;
+    if (g === 'trivia') return this.startRead();
+    if (g === 'ovy') return this.setPhase('ovy', dur(OVY_INTRO_MS), () => this.startRead());
+    if (g === 'faceoff') return this.startDeckPick();
+    if (g === 'huddle') return this.startHuddle();
+  }
+
+  // ─── duel: Spin Trivia and Old vs Young ────────────────────────────────────
+  startRead() {
+    const c = this.cur;
+    c.duel = {
+      armId: null, buzzes: {}, answerer: null, buzzRt: null, eliminated: [],
+      firstWrong: null, stealMiss: null, steal: false, noBuzz: false, rescue: { A: null, B: null },
+    };
+    const ms = clamp(2500 + c.q.text.length * 45, 3500, 8000);
+    this.setPhase('read', dur(ms), () => this.openBuzz());
+  }
+
+  openBuzz() {
+    if (this.phase !== 'read') return;
+    const d = this.cur.duel;
+    d.armId = rid();
+    d.buzzes = {};
+    this.setPhase('buzz', dur(this.settings.buzzSecs * 1000), () => this.noBuzz());
+  }
+
+  buzz(pid, armId, rt) {
+    if (this.phase !== 'buzz') return;
+    const c = this.cur;
+    const d = c.duel;
+    if (armId !== d.armId || (pid !== c.a && pid !== c.b) || d.buzzes[pid] !== undefined) return;
+    d.buzzes[pid] = clamp(Number(rt) || 99999, 40, 120000);
+    if (Object.keys(d.buzzes).length >= 2) return this.resolveBuzz();
+    if (!this.timers.buzzWin) this.timers.buzzWin = setTimeout(() => this.safe(() => this.resolveBuzz()), BUZZ_WINDOW_MS);
+  }
+
+  resolveBuzz() {
+    this.clear('buzzWin');
+    if (this.phase !== 'buzz') return;
+    const d = this.cur.duel;
+    const [winner, rt] = Object.entries(d.buzzes).sort((x, y) => x[1] - y[1])[0];
+    d.answerer = winner;
+    d.buzzRt = rt;
+    this.setPhase('answer', dur(this.settings.answerSecs * 1000), () => this.answer(winner, -1, true));
+  }
+
+  noBuzz() {
+    if (this.phase !== 'buzz') return;
+    this.cur.duel.noBuzz = true;
+    this.startRescue();
+  }
+
+  answer(pid, idx, timeout = false) {
+    const c = this.cur;
+    if (!c?.duel || (this.phase !== 'answer' && this.phase !== 'steal')) return;
+    const d = c.duel;
+    if (pid !== d.answerer) return;
+    const i = timeout ? -1 : Number(idx);
+    if (!timeout && (!Number.isInteger(i) || i < 0 || i > 3 || d.eliminated.includes(i))) return;
+    const correct = i === c.q.correct;
+    const p = this.p(pid);
+
+    if (this.phase === 'answer') {
+      if (correct) return this.duelWin(pid, false);
+      if (p) {
+        p.stats.wrong += 1;
+        const pts = POINTS.wrongBuzz * this.mult;
+        this.team(p.team).score += pts;
+        (c.penalties = c.penalties || []).push({ team: p.team, pts, label: timeout ? 'Ran out of time' : 'Wrong buzz' });
+      }
+      if (i >= 0) d.eliminated.push(i);
+      d.firstWrong = { pid, idx: i, timeout };
+      const other = pid === c.a ? c.b : c.a;
+      d.answerer = other;
+      d.steal = true;
+      return this.setPhase('steal', dur(this.settings.stealSecs * 1000), () => this.answer(other, -1, true));
+    }
+    // steal
+    if (correct) return this.duelWin(pid, true);
+    if (i >= 0) d.eliminated.push(i);
+    d.stealMiss = { pid, idx: i, timeout };
+    this.startRescue();
+  }
+
+  hostAnswer(idx) {
+    if ((this.phase === 'answer' || this.phase === 'steal') && this.cur?.duel) this.answer(this.cur.duel.answerer, idx);
+  }
+
+  startRescue() {
+    this.cur.duel.rescue = { A: null, B: null };
+    this.setPhase('rescue', dur(this.settings.rescueSecs * 1000), () => this.finishRescue());
+  }
+
+  rescueAnswer(pid, idx) {
+    if (this.phase !== 'rescue') return;
+    const p = this.p(pid);
+    const d = this.cur.duel;
+    const i = Number(idx);
+    if (!p || d.rescue[p.team] || !Number.isInteger(i) || i < 0 || i > 3 || d.eliminated.includes(i)) return;
+    d.rescue[p.team] = { idx: i, by: pid };
+    if (d.rescue.A && d.rescue.B) this.finishRescue();
+  }
+
+  finishRescue() {
+    if (this.phase !== 'rescue') return;
+    const c = this.cur;
+    const d = c.duel;
+    const res = this.newResult('deadball');
+    ['A', 'B'].forEach((tid) => {
+      if (d.rescue[tid] && d.rescue[tid].idx === c.q.correct) this.award(res, tid, POINTS.rescue, 'Team rescue');
+    });
+    const rescued = ['A', 'B'].filter((tid) => d.rescue[tid] && d.rescue[tid].idx === c.q.correct);
+    res.headline = rescued.length ? (rescued.length === 2 ? 'Both teams rescue it' : `${this.team(rescued[0]).name} rescue it`) : 'Nobody got it';
+    if (CROWN_GAMES.has(c.game)) {
+      this.deadBall();
+      res.sub = this.king ? `${this.name(this.king.pid)} keeps the crown. The streak stays at ${this.king.streak}.` : 'The throne stays empty.';
+    } else {
+      res.sub = 'No points for the duel.';
+    }
+    this.finishTurn(res, 'reveal');
+  }
+
+  deadBall() {
+    const c = this.cur;
+    const challengers = this.king ? [c.b] : [c.a, c.b];
+    challengers.forEach((pid) => {
+      if (!pid || !this.p(pid)) return;
+      if (this.retry.has(pid)) { this.retry.delete(pid); this.toBack(pid); } else this.retry.add(pid);
+    });
+  }
+
+  duelWin(pid, steal) {
+    const c = this.cur;
+    const p = this.p(pid);
+    const res = this.newResult('duel');
+    res.winner = pid;
+    res.steal = steal;
+    if (p) {
+      p.stats.correct += 1;
+      if (steal) p.stats.steals += 1;
+    }
+    const loser = pid === c.a ? c.b : c.a;
+    if (c.game === 'ovy') {
+      this.award(res, p.team, POINTS.ovy, steal ? 'Steal' : 'Correct');
+      res.headline = steal ? `${p.name} steals it` : `${p.name} gets it`;
+      res.sub = 'Old vs Young is for points only. The crown does not change.';
+    } else {
+      this.award(res, p.team, steal ? POINTS.steal : POINTS.correct, steal ? 'Steal' : 'Correct');
+      this.applyCrown(res, pid, loser);
+    }
+    this.finishTurn(res, 'reveal');
+  }
+
+  applyCrown(res, winner, loser) {
+    const wp = this.p(winner);
+    if (!wp) return;
+    this.retry.delete(winner);
+    this.retry.delete(loser);
+    if (!this.king) {
+      this.king = { pid: winner, team: wp.team, streak: 1 };
+      this.removeFromLineups(winner);
+      if (loser) this.toBack(loser);
+      wp.stats.bestStreak = Math.max(wp.stats.bestStreak, 1);
+      res.crown = 'take';
+      res.headline = res.steal ? `${wp.name} steals the empty throne` : `${wp.name} takes the empty throne`;
+      res.sub = `${this.team(wp.team).name} now hold the crown.`;
+      return;
+    }
+    if (winner === this.king.pid) {
+      this.king.streak += 1;
+      wp.stats.bestStreak = Math.max(wp.stats.bestStreak, this.king.streak);
+      this.award(res, wp.team, POINTS.defense, 'Throne defense');
+      if (loser) this.toBack(loser);
+      if (this.king.streak >= this.settings.legendAt) {
+        this.award(res, wp.team, POINTS.legend, 'Legend bonus');
+        wp.stats.legends += 1;
+        this.legends.push({ pid: winner, name: wp.name, round: this.round });
+        this.removeFromLineups(winner);
+        this.team(wp.team).lineup.push(winner);
+        res.crown = 'legend';
+        res.headline = `${wp.name} is a LEGEND`;
+        res.sub = `${this.settings.legendAt} straight wins. The throne is empty again.`;
+        this.king = null;
+        return;
+      }
+      res.crown = 'defend';
+      res.headline = res.steal ? `${wp.name} steals it and keeps the crown` : `${wp.name} defends the crown`;
+      res.sub = `${this.king.streak} wins in a row.`;
+      return;
+    }
+    // the challenger dethrones the king
+    const old = this.king;
+    const bounty = old.streak >= 2 ? POINTS.bountyPer * old.streak : 0;
+    if (bounty) this.award(res, wp.team, bounty, `Bounty (${old.streak}-win streak)`);
+    this.removeFromLineups(winner);
+    if (this.p(old.pid)) {
+      this.removeFromLineups(old.pid);
+      this.team(this.p(old.pid).team).lineup.push(old.pid);
+    }
+    this.king = { pid: winner, team: wp.team, streak: 1 };
+    wp.stats.bestStreak = Math.max(wp.stats.bestStreak, 1);
+    res.crown = 'new';
+    res.headline = `${wp.name} takes the crown`;
+    res.sub = bounty ? `${this.name(old.pid)}'s ${old.streak}-win streak is over. Bounty collected.` : `${this.name(old.pid)} is off the throne.`;
+  }
+
+  newResult(kind) { return { kind, headline: '', sub: '', lines: [...(this.cur?.penalties || [])], crown: null }; }
+
+  award(res, teamId, pts, label) {
+    const t = this.team(teamId);
+    if (!t) return;
+    const value = pts * this.mult;
+    t.score += value;
+    res.lines.push({ team: teamId, pts: value, label });
+  }
+
+  finishTurn(res, phase) {
+    this.clearAll();
+    const c = this.cur;
+    res.game = c.game;
+    if (c.vote?.teamTotals) {
+      res.vote = ['A', 'B'].map((tid) => {
+        const tc = c.vote.teamTotals[tid];
+        const top = tc.reduce((best, x, i) => (x > tc[best] ? i : best), 0);
+        return { team: tid, pick: tc[top] > 0 ? c.vote.options[top] : null };
+      });
+    }
+    this.result = res;
+    this.history.push({ round: this.round, turn: this.turn, game: c.game, headline: res.headline });
+    this.setPhase(phase);
+  }
+
+  // ─── Old vs Young ──────────────────────────────────────────────────────────
+  canOvy() {
+    return ['A', 'B'].every((tid) => this.members(tid).length > 0) && [...this.players.values()].some((p) => p.birthYear);
+  }
+
+  setupOvy() {
+    const mode = Math.random() < 0.5 ? 'oldest' : 'youngest';
+    const choose = (tid) => {
+      const ms = this.members(tid);
+      const online = ms.filter((p) => p.connected);
+      const pool = (online.length ? online : ms).filter((p) => p.birthYear);
+      if (!pool.length) return pick(online.length ? online : ms)?.pid || null;
+      const best = mode === 'oldest' ? Math.min(...pool.map((p) => p.birthYear)) : Math.max(...pool.map((p) => p.birthYear));
+      return pick(pool.filter((p) => p.birthYear === best)).pid;
+    };
+    const c = this.cur;
+    c.ovyMode = mode;
+    c.a = choose('A');
+    c.b = choose('B');
+    if (!c.a || !c.b) return this.skipTurn('Each team needs at least one player.');
+    const decades = mode === 'oldest' ? ['2000s', '2010s', '2020s'] : ["'50s", "'60s", "'70s"];
+    const combo = pick(this.availableCombos(decades));
+    this.useQuestion(combo.decade, combo.topic);
+    this.startSpin();
+  }
+
+  // ─── Face-Off ───────────────────────────────────────────────────────────────
+  startDeckPick() {
+    const recent = this.usedDecks.slice(-3);
+    let ids = DECKS.map((d) => d.id).filter((id) => !recent.includes(id));
+    if (ids.length < 3) ids = DECKS.map((d) => d.id);
+    this.cur.deckChoices = shuffle(ids).slice(0, 3);
+    this.cur.picker = this.cur.b;
+    this.setPhase('deck', dur(this.settings.deckPickSecs * 1000), () => this.chooseDeck(null, pick(this.cur.deckChoices), true));
+  }
+
+  chooseDeck(pid, deckId, force = false) {
+    if (this.phase !== 'deck') return;
+    const c = this.cur;
+    if (!force && pid !== c.picker) return;
+    if (!c.deckChoices.includes(deckId)) return;
+    const deck = DECKS.find((d) => d.id === deckId);
+    this.usedDecks.push(deckId);
+    const ms = this.settings.faceoffSecs * 1000;
+    c.fo = {
+      deck: deckId, deckName: deck.name, items: shuffle(deck.items), idx: 0,
+      active: c.picker, clocks: { [c.a]: ms, [c.b]: ms }, runningSince: null, passUntil: null,
+      counts: { [c.a]: 0, [c.b]: 0 },
+    };
+    this.setPhase('foReady', dur(FO_READY_MS), () => this.foStart());
+  }
+
+  foStart() {
+    const f = this.cur.fo;
+    f.runningSince = Date.now();
+    this.setPhase('faceoff');
+    this.timers.foTick = setInterval(() => this.foTick(), 100);
+  }
+
+  foRemaining(pid) {
+    const f = this.cur?.fo;
+    if (!f) return 0;
+    if (pid === f.active && f.runningSince) return f.clocks[pid] - (Date.now() - f.runningSince) * SPEED;
+    return f.clocks[pid];
+  }
+
+  foTick() {
+    if (this.phase !== 'faceoff') return;
+    const f = this.cur.fo;
+    if (this.foRemaining(f.active) <= 0) {
+      this.safe(() => this.foEnd(f.active));
+      return;
+    }
+    if (f.passUntil && Date.now() >= f.passUntil) {
+      f.passUntil = null;
+      f.idx += 1;
+      this.changed();
+    }
+  }
+
+  foCorrect() {
+    if (this.phase !== 'faceoff') return;
+    const c = this.cur;
+    const f = c.fo;
+    if (f.passUntil) return;
+    const now = Date.now();
+    f.clocks[f.active] -= (now - f.runningSince) * SPEED;
+    f.counts[f.active] += 1;
+    f.runningSince = now;
+    f.idx += 1;
+    f.active = f.active === c.a ? c.b : c.a;
+  }
+
+  foPass() {
+    if (this.phase !== 'faceoff') return;
+    const f = this.cur.fo;
+    if (f.passUntil) return;
+    f.passUntil = Date.now() + dur(PASS_MS);
+  }
+
+  foEnd(loser) {
+    if (this.phase !== 'faceoff') return;
+    this.clear('foTick');
+    const c = this.cur;
+    const f = c.fo;
+    f.clocks[loser] = 0;
+    f.runningSince = null;
+    f.passUntil = null;
+    const winner = loser === c.a ? c.b : c.a;
+    const wp = this.p(winner);
+    const res = this.newResult('faceoff');
+    res.winner = winner;
+    if (wp) {
+      wp.stats.faceoffWins += 1;
+      this.award(res, wp.team, POINTS.faceoff, 'Face-Off win');
+      this.applyCrown(res, winner, loser);
+      res.sub = `${this.name(loser)} ran out of time. ` + res.sub;
+    }
+    this.finishTurn(res, 'result');
+  }
+
+  // ─── Team Huddle ────────────────────────────────────────────────────────────
+  setupHuddle() {
+    let pool = HUDDLE.map((h, i) => i).filter((i) => !this.usedH.has(i));
+    if (!pool.length) { this.usedH.clear(); pool = HUDDLE.map((h, i) => i); }
+    const idx = pick(pool);
+    this.usedH.add(idx);
+    const h = HUDDLE[idx];
+    const c = this.cur;
+    c.decade = h.d;
+    c.topic = h.t;
+    c.huddle = { prompt: h.prompt, answers: h.answers, secs: h.secs || this.settings.huddleSecs, lists: { A: [], B: [] } };
+    this.startSpin();
+  }
+
+  startHuddle() {
+    const h = this.cur.huddle;
+    this.setPhase('huddle', dur(h.secs * 1000), () => this.endHuddle());
+  }
+
+  huddleAdd(pid, text) {
+    if (this.phase !== 'huddle') return;
+    const p = this.p(pid);
+    if (!p) return;
+    const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const key = keyOf(clean);
+    if (!key) return;
+    const h = this.cur.huddle;
+    const list = h.lists[p.team];
+    if (list.length >= 80 || list.some((e) => e.key === key)) return;
+    const match = findAnswer(h.answers, clean);
+    list.push({ id: rid(), text: clean, key, by: p.name, struck: false, match, accepted: false });
+  }
+
+  huddleToggle(pid, entryId) {
+    if (this.phase !== 'huddle') return;
+    const p = this.p(pid);
+    if (!p) return;
+    const e = this.cur.huddle.lists[p.team].find((x) => x.id === entryId);
+    if (e) e.struck = !e.struck;
+  }
+
+  endHuddle() {
+    if (this.phase !== 'huddle') return;
+    this.setPhase('huddleReview');
+  }
+
+  hostHuddleAccept(teamId, entryId) {
+    if (this.phase !== 'huddleReview') return;
+    const list = this.cur.huddle.lists[teamId];
+    const e = list && list.find((x) => x.id === entryId);
+    if (e && !e.struck && e.match < 0) e.accepted = !e.accepted;
+  }
+
+  huddleReveal() {
+    if (this.phase !== 'huddleReview') return;
+    const h = this.cur.huddle;
+    const res = this.newResult('huddle');
+    const got = {};
+    ['A', 'B'].forEach((tid) => {
+      const live = h.lists[tid].filter((e) => !e.struck);
+      const matched = new Set(live.filter((e) => e.match >= 0).map((e) => e.match));
+      const extras = live.filter((e) => e.match < 0 && e.accepted).map((e) => e.text);
+      got[tid] = { matched, extras, count: matched.size + extras.length };
+      if (got[tid].count) this.award(res, tid, POINTS.huddleItem * got[tid].count, `${got[tid].count} correct`);
+    });
+    res.board = h.answers.map((ans, i) => ({ text: ans.a, A: got.A.matched.has(i), B: got.B.matched.has(i) }));
+    res.extras = { A: got.A.extras, B: got.B.extras };
+    res.counts = { A: got.A.count, B: got.B.count };
+    const [a, b] = [got.A.count, got.B.count];
+    res.headline = a === b ? `Tied at ${a}` : `${this.team(a > b ? 'A' : 'B').name} win the huddle`;
+    res.sub = `${this.team('A').name} ${a} · ${this.team('B').name} ${b}. The crown does not change.`;
+    this.finishTurn(res, 'huddleReveal');
+  }
+
+  // ─── host controls ─────────────────────────────────────────────────────────
+  hostNext() {
+    switch (this.phase) {
+      case 'read': return this.openBuzz();
+      case 'buzz': return this.noBuzz();
+      case 'vote': return this.closeVote();
+      case 'deck': return this.chooseDeck(null, pick(this.cur.deckChoices), true);
+      case 'spin': return this.afterSpin();
+      case 'ovy': return this.startRead();
+      case 'foReady': return this.foStart();
+      case 'rescue': return this.finishRescue();
+      case 'huddle': return this.endHuddle();
+      case 'huddleReview': return this.huddleReveal();
+      case 'reveal': case 'result': case 'huddleReveal': return this.nextTurn();
+      case 'standings': return this.nextRound();
+      default: return undefined;
+    }
+  }
+
+  voidQuestion() {
+    const c = this.cur;
+    if (!c?.q || !['read', 'buzz', 'answer', 'steal', 'rescue'].includes(this.phase)) return;
+    this.clear('buzzWin');
+    this.useQuestion(c.decade, c.topic);
+    this.startRead();
+  }
+
+  swapChallenger() {
+    const c = this.cur;
+    if (!c || !CROWN_GAMES.has(c.game) || !this.king) return;
+    if (!['vote', 'spin', 'read', 'deck'].includes(this.phase)) return;
+    const teamId = this.other(this.king.team);
+    const t = this.team(teamId);
+    if (t.lineup.filter((x) => this.p(x)).length < 2) return;
+    this.retry.delete(c.b);
+    this.toBack(c.b);
+    c.b = this.onDeck(teamId);
+    if (this.phase === 'read') this.startRead();
+    if (this.phase === 'deck') c.picker = c.b;
+  }
+
+  adjust(teamId, delta) {
+    const t = this.team(teamId);
+    const d = Number(delta);
+    if (t && Number.isFinite(d)) t.score += Math.round(d);
+  }
+
+  finale() {
+    this.clearAll();
+    this.setPhase('finale');
+  }
+
+  backToLobby() {
+    this.resetPlay();
+  }
+
+  // ─── views ──────────────────────────────────────────────────────────────────
+  personInfo(pid) {
+    const p = this.p(pid);
+    if (!p) return null;
+    return { pid, name: p.name, team: p.team, connected: p.connected };
+  }
+
+  awards() {
+    const ps = [...this.players.values()];
+    const best = (key, label, fmt) => {
+      const top = ps.filter((p) => p.stats[key] > 0).sort((a, b) => b.stats[key] - a.stats[key])[0];
+      return top ? { label, name: top.name, team: top.team, value: fmt(top.stats[key]) } : null;
+    };
+    return [
+      best('bestStreak', 'Longest streak', (v) => `${v} in a row`),
+      best('correct', 'Most correct', (v) => `${v} right`),
+      best('steals', 'Best thief', (v) => `${v} ${v === 1 ? 'steal' : 'steals'}`),
+      best('faceoffWins', 'Face-Off champ', (v) => `${v} ${v === 1 ? 'win' : 'wins'}`),
+    ].filter(Boolean);
+  }
+
+  view(role, pid) {
+    const now = Date.now();
+    const c = this.cur;
+    const isHost = role === 'host';
+    const showAnswer = isHost || ['reveal'].includes(this.phase);
+    const teams = this.teams.map((t) => ({
+      id: t.id, name: t.name, color: t.color, score: t.score,
+      lineup: t.lineup.filter((x) => this.p(x)).map((x) => this.personInfo(x)),
+      members: this.members(t.id).map((p) => ({ ...this.personInfo(p.pid), ...(isHost ? { birthYear: p.birthYear } : {}) })),
+    }));
+    const v = {
+      phase: this.phase, round: this.round, turn: this.turn, mult: this.mult,
+      serverNow: now, deadline: this.deadline,
+      settings: { ...this.settings },
+      teams,
+      king: this.king ? { ...this.personInfo(this.king.pid), streak: this.king.streak } : null,
+      bounty: this.king && this.king.streak >= 2 ? POINTS.bountyPer * this.king.streak * this.mult : 0,
+      legends: this.legends,
+      result: this.result,
+      awards: this.phase === 'finale' ? this.awards() : null,
+      cur: null,
+    };
+
+    if (c) {
+      const cv = {
+        id: c.id, game: c.game, label: GAME_LABEL[c.game], decade: c.decade, topic: c.topic,
+        a: this.personInfo(c.a), b: this.personInfo(c.b), spin: c.spin || null, ovyMode: c.ovyMode || null,
+        isCrownGame: CROWN_GAMES.has(c.game), kingAtStart: c.kingAtStart ? this.personInfo(c.kingAtStart.pid) : null,
+      };
+      const qPhases = ['read', 'buzz', 'answer', 'steal', 'rescue', 'reveal'];
+      if (c.q && qPhases.includes(this.phase)) {
+        cv.q = { text: c.q.text, options: c.q.options, decade: c.q.decade, topic: c.q.topic };
+        if (showAnswer) { cv.q.correct = c.q.correct; cv.q.fact = c.q.fact; }
+      }
+      if (c.duel) {
+        const d = c.duel;
+        cv.duel = {
+          answerer: d.answerer, buzzRt: d.buzzRt, eliminated: d.eliminated, steal: d.steal, noBuzz: d.noBuzz,
+          firstWrong: d.firstWrong, stealMiss: d.stealMiss, buzzed: Object.keys(d.buzzes),
+          rescueLocked: { A: !!d.rescue.A, B: !!d.rescue.B },
+          rescue: showAnswer || this.phase === 'reveal' ? d.rescue : null,
+        };
+      }
+      if (c.vote) {
+        const vt = c.vote;
+        const voters = this.voters();
+        cv.vote = {
+          options: vt.options, power: vt.power, weights: vt.weights, chosen: vt.chosen,
+          lockedCount: { A: 0, B: 0 }, voterCount: { A: 0, B: 0 },
+        };
+        voters.forEach((p) => {
+          cv.vote.voterCount[p.team] += 1;
+          if (vt.locked.includes(p.pid)) cv.vote.lockedCount[p.team] += 1;
+        });
+      }
+      if (c.deckChoices) {
+        cv.deckChoices = c.deckChoices.map((id) => {
+          const d = DECKS.find((x) => x.id === id);
+          return { id, name: d.name, icon: d.icon };
+        });
+        cv.picker = c.picker;
+      }
+      if (c.fo) {
+        const f = c.fo;
+        const item = f.items[f.idx % f.items.length];
+        cv.fo = {
+          deckName: f.deckName, emoji: item.e, active: f.active, counts: f.counts,
+          clocks: { [c.a]: Math.max(0, this.foRemaining(c.a)), [c.b]: Math.max(0, this.foRemaining(c.b)) },
+          running: this.phase === 'faceoff', passing: !!f.passUntil, speed: SPEED,
+          name: isHost || f.passUntil || this.phase === 'result' ? item.n : null,
+          alias: isHost ? item.alias || [] : null,
+          next: isHost ? f.items[(f.idx + 1) % f.items.length].n : null,
+        };
+      }
+      if (c.huddle) {
+        const h = c.huddle;
+        cv.huddle = {
+          prompt: h.prompt, total: h.answers.length, secs: h.secs,
+          counts: { A: h.lists.A.filter((e) => !e.struck).length, B: h.lists.B.filter((e) => !e.struck).length },
+        };
+        if (isHost) cv.huddle.lists = h.lists;
+      }
+      v.cur = cv;
+    }
+
+    if (isHost) {
+      v.players = [...this.players.values()].map((p) => ({
+        pid: p.pid, name: p.name, team: p.team, connected: p.connected, birthYear: p.birthYear,
+      }));
+    }
+
+    if (role === 'player' && pid) v.me = this.meView(pid);
+    return v;
+  }
+
+  meView(pid) {
+    const p = this.p(pid);
+    if (!p) return { joined: false };
+    const c = this.cur;
+    const me = { joined: true, pid, name: p.name, team: p.team, birthYear: p.birthYear };
+    me.isKing = this.king?.pid === pid;
+    const lineup = this.team(p.team).lineup.filter((x) => this.p(x) && x !== this.king?.pid);
+    me.linePos = lineup.indexOf(pid) + 1;
+    me.onDeck = this.phase !== 'lobby' && !me.isKing && this.onDeck(p.team) === pid;
+    if (!c) return me;
+    me.inSeat = c.a === pid || c.b === pid;
+    me.seatRole = !me.inSeat ? null : (c.kingAtStart && c.kingAtStart.pid === pid ? 'king' : 'challenger');
+    if (c.duel) {
+      const d = c.duel;
+      me.canBuzz = this.phase === 'buzz' && me.inSeat && d.buzzes[pid] === undefined;
+      me.buzzed = d.buzzes[pid] !== undefined;
+      me.armId = this.phase === 'buzz' && me.inSeat ? d.armId : null;
+      me.mustAnswer = (this.phase === 'answer' || this.phase === 'steal') && d.answerer === pid;
+      me.teamRescue = d.rescue ? d.rescue[p.team] : null;
+    }
+    if (c.vote) {
+      me.voteEligible = this.phase === 'vote' && !me.inSeat && p.connected;
+      me.myAlloc = c.vote.alloc[pid] || {};
+      me.voteLocked = c.vote.locked.includes(pid);
+    }
+    if (c.deckChoices) me.isPicker = c.picker === pid;
+    if (c.fo) me.foActive = c.fo.active === pid;
+    if (c.huddle) {
+      me.huddleList = c.huddle.lists[p.team].map((e) => ({ id: e.id, text: e.text, by: e.by, struck: e.struck }));
+    }
+    return me;
+  }
+}
+
+function freshStats() {
+  return { correct: 0, wrong: 0, steals: 0, bestStreak: 0, faceoffWins: 0, legends: 0 };
+}
+
+module.exports = { Game, DECADES, TOPICS, GAME_LABEL, POINTS };
