@@ -2,11 +2,13 @@
 
 A two-team, king-of-the-hill party trivia game. The TV shows the game, the host runs it from an iPad, and everyone plays on their phone.
 
+The main address opens a splash screen with three ways in:
+
 | Screen | Address | Who |
 | --- | --- | --- |
-| TV | `/tv` | A laptop plugged into the TV, browser full screen |
+| Player | `/player` (or `/play`) | Everyone's phone (scan the QR code on the TV) |
 | Host | `/host` | The host's iPad |
-| Players | `/play` | Everyone's phone (scan the QR code on the TV) |
+| Display | `/display` (or `/tv`) | A laptop plugged into the TV, browser full screen |
 
 Built with React + Vite (client) and Node + Express + Socket.IO (server). One Railway service serves both. No database: the game lives in the server's memory.
 
@@ -15,7 +17,7 @@ Built with React + Vite (client) and Node + Express + Socket.IO (server). One Ra
 1. In Railway: **New Project → Deploy from GitHub repo → `poochinski/hot-seat`**.
 2. Railway runs `npm run build` and then `npm start` from the root `package.json`. No environment variables are needed.
 3. **Settings → Networking → Generate Domain** to get the public URL.
-4. Open `https://<your-domain>/tv` on the TV laptop and `https://<your-domain>/host` on the iPad. Players scan the QR code.
+4. Open the main URL on the TV laptop and tap **Display**, and on the iPad tap **Host**. Players scan the QR code on the TV (or open the main URL and tap **Player**).
 
 Railway redeploys on every push to `main`. A redeploy restarts the server and ends any game in progress, so don't push during the party.
 
