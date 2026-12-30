@@ -28,6 +28,7 @@ const DEFAULTS = {
   rounds: 3, turnsPerRound: 8, voteAt: 2, legendAt: 5,
   buzzSecs: 10, answerSecs: 15, stealSecs: 12, rescueSecs: 20,
   voteSecs: 25, huddleSecs: 90, faceoffSecs: 45, deckPickSecs: 15,
+  buzzMode: 'auto', // 'auto' = buzzers open after a reading pause, 'host' = the host opens them
 };
 
 const TEAM_DEFAULTS = [
@@ -214,6 +215,7 @@ class Game {
     Object.entries(allowed).forEach(([k, [lo, hi]]) => {
       if (s[k] !== undefined && Number.isFinite(Number(s[k]))) this.settings[k] = clamp(Math.round(Number(s[k])), lo, hi);
     });
+    if (s.buzzMode === 'auto' || s.buzzMode === 'host') this.settings.buzzMode = s.buzzMode;
   }
 
   // ─── game flow ──────────────────────────────────────────────────────────────
@@ -436,10 +438,16 @@ class Game {
 
   afterSpin() {
     const g = this.cur.game;
-    if (g === 'trivia') return this.startRead();
-    if (g === 'ovy') return this.setPhase('ovy', dur(OVY_INTRO_MS), () => this.startRead());
+    if (g === 'trivia' || g === 'huddle') return this.setPhase('ready');
+    if (g === 'ovy') return this.setPhase('ovy', dur(OVY_INTRO_MS), () => this.setPhase('ready'));
     if (g === 'faceoff') return this.startDeckPick();
-    if (g === 'huddle') return this.startHuddle();
+  }
+
+  // The host has seen the question (or huddle prompt) on the iPad and puts it on the TV.
+  showQuestion() {
+    if (this.phase !== 'ready') return;
+    if (this.cur.game === 'huddle') return this.startHuddle();
+    return this.startRead();
   }
 
   // ─── duel: Spin Trivia and Old vs Young ────────────────────────────────────
@@ -449,6 +457,7 @@ class Game {
       armId: null, buzzes: {}, answerer: null, buzzRt: null, eliminated: [],
       firstWrong: null, stealMiss: null, steal: false, noBuzz: false, rescue: { A: null, B: null },
     };
+    if (this.settings.buzzMode === 'host') return this.setPhase('read');
     const ms = clamp(2500 + c.q.text.length * 45, 3500, 8000);
     this.setPhase('read', dur(ms), () => this.openBuzz());
   }
@@ -870,7 +879,8 @@ class Game {
       case 'vote': return this.closeVote();
       case 'deck': return this.chooseDeck(null, pick(this.cur.deckChoices), true);
       case 'spin': return this.afterSpin();
-      case 'ovy': return this.startRead();
+      case 'ovy': return this.setPhase('ready');
+      case 'ready': return this.showQuestion();
       case 'foReady': return this.foStart();
       case 'rescue': return this.finishRescue();
       case 'huddle': return this.endHuddle();
@@ -883,16 +893,17 @@ class Game {
 
   voidQuestion() {
     const c = this.cur;
-    if (!c?.q || !['read', 'buzz', 'answer', 'steal', 'rescue'].includes(this.phase)) return;
+    if (!c?.q || !['ready', 'read', 'buzz', 'answer', 'steal', 'rescue'].includes(this.phase)) return;
     this.clear('buzzWin');
     this.useQuestion(c.decade, c.topic);
+    if (this.phase === 'ready') return;
     this.startRead();
   }
 
   swapChallenger() {
     const c = this.cur;
     if (!c || !CROWN_GAMES.has(c.game) || !this.king) return;
-    if (!['vote', 'spin', 'read', 'deck'].includes(this.phase)) return;
+    if (!['vote', 'spin', 'ready', 'read', 'deck'].includes(this.phase)) return;
     const teamId = this.other(this.king.team);
     const t = this.team(teamId);
     if (t.lineup.filter((x) => this.p(x)).length < 2) return;
@@ -969,7 +980,7 @@ class Game {
         isCrownGame: CROWN_GAMES.has(c.game), kingAtStart: c.kingAtStart ? this.personInfo(c.kingAtStart.pid) : null,
       };
       const qPhases = ['read', 'buzz', 'answer', 'steal', 'rescue', 'reveal'];
-      if (c.q && qPhases.includes(this.phase)) {
+      if (c.q && (qPhases.includes(this.phase) || (isHost && ['spin', 'ovy', 'ready'].includes(this.phase)))) {
         cv.q = { text: c.q.text, options: c.q.options, decade: c.q.decade, topic: c.q.topic };
         if (showAnswer) { cv.q.correct = c.q.correct; cv.q.fact = c.q.fact; }
       }
@@ -1015,8 +1026,9 @@ class Game {
       }
       if (c.huddle) {
         const h = c.huddle;
+        const hidden = !isHost && (this.phase === 'spin' || this.phase === 'ready');
         cv.huddle = {
-          prompt: h.prompt, total: h.answers.length, secs: h.secs,
+          prompt: hidden ? null : h.prompt, total: h.answers.length, secs: h.secs,
           counts: { A: h.lists.A.filter((e) => !e.struck).length, B: h.lists.B.filter((e) => !e.struck).length },
         };
         if (isHost) cv.huddle.lists = h.lists;

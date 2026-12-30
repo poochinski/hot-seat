@@ -88,6 +88,7 @@ io.on('connection', (socket) => {
   asHost('host:next', () => game.hostNext());
   asHost('host:answerFor', ({ idx }) => game.hostAnswer(idx));
   asHost('host:void', () => game.voidQuestion());
+  asHost('host:showQuestion', () => game.showQuestion());
   asHost('host:skipTurn', () => game.skipTurn());
   asHost('host:swapChallenger', () => game.swapChallenger());
   asHost('host:deck', ({ deckId }) => game.chooseDeck(null, deckId, true));

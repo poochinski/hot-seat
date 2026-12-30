@@ -150,6 +150,7 @@ function InSeat({ view, me, now }) {
   const opp = c.a?.pid === me.pid ? c.b : c.a;
 
   if (p === 'spin' || p === 'ovy') return <Big sub={`Against ${opp?.name}. Watch the TV.`}>YOU'RE IN THE HOT SEAT</Big>;
+  if (p === 'ready') return <Big sub={`Against ${opp?.name}. The question is coming up. Get ready to buzz!`}>YOU'RE UP!</Big>;
   if (p === 'deck') {
     if (!me.isPicker) return <Big sub={`${opp?.name} is picking the picture deck.`}>FACE-OFF!</Big>;
     return (
@@ -296,7 +297,7 @@ function Huddle({ view, me, team, now }) {
     send('player:huddleAdd', { text: t });
     setText('');
   };
-  if (p === 'spin') return <Big sub="Your whole team works together on this one.">TEAM HUDDLE!</Big>;
+  if (p === 'spin' || p === 'ready') return <Big sub="Your whole team works together on this one. Get close to your teammates!">TEAM HUDDLE!</Big>;
   const review = p === 'huddleReview';
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>

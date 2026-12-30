@@ -4,7 +4,7 @@ import { Crown, fmt } from '../components/ui';
 
 const PHASE_LABEL = {
   lobby: 'Lobby', vote: 'Silent team vote', spin: 'Spinning the reels', ovy: 'Old vs Young intro', read: 'Reading the question',
-  buzz: 'Buzzers are live', answer: 'Answering', steal: 'Steal chance', rescue: 'Team rescue', reveal: 'Answer revealed',
+  ready: 'Waiting for you to show it', buzz: 'Buzzers are live', answer: 'Answering', steal: 'Steal chance', rescue: 'Team rescue', reveal: 'Answer revealed',
   deck: 'Picking a deck', foReady: 'Face-Off starting', faceoff: 'Face-Off', result: 'Result', huddle: 'Team Huddle',
   huddleReview: 'Check the huddle answers', huddleReveal: 'Huddle results', standings: 'End of round', finale: 'Game over',
 };
@@ -87,6 +87,7 @@ function Lobby({ view }) {
         {setting('turnsPerRound', 'Turns per round', [[6, '6'], [8, '8'], [10, '10']])}
         {setting('voteAt', 'Silent vote opens at', [[2, '2 wins'], [3, '3 wins'], [0, 'Off']])}
         {setting('legendAt', 'Legend at', [[4, '4'], [5, '5'], [6, '6']])}
+        {setting('buzzMode', 'Buzzers open', [['auto', 'After a pause'], ['host', 'When I tap']])}
         {setting('faceoffSecs', 'Face-Off clock', [[30, '30s'], [45, '45s'], [60, '60s']])}
         {setting('huddleSecs', 'Team Huddle time', [[60, '60s'], [90, '90s'], [120, '120s']])}
         <div className="tiny">About {Math.round((s.rounds * s.turnsPerRound * 1.6) / 5) * 5} minutes. The last round counts double.</div>
@@ -188,11 +189,27 @@ function Main({ view, now }) {
           {next('CLOSE THE VOTE NOW', '')}
         </>
       )}
-      {(p === 'spin' || p === 'ovy') && <div className="muted">The TV is spinning… the game continues on its own.</div>}
+      {(p === 'spin' || p === 'ovy') && <div className="muted">The reels are spinning. Here's what's coming up. It stays off the TV until you show it.</div>}
+      {c.huddle && (p === 'spin' || p === 'ready') && (
+        <div style={{ background: 'rgba(5,8,32,.6)', borderRadius: 12, padding: 12 }}>
+          <div style={{ fontSize: 20, fontWeight: 700 }}>{c.huddle.prompt}</div>
+          <div className="tiny">{c.huddle.total} possible answers · {c.huddle.secs} seconds once it starts</div>
+        </div>
+      )}
 
       {c.q && <QuestionCard view={view} />}
 
-      {p === 'read' && next('OPEN BUZZERS NOW')}
+      {p === 'ready' && (
+        <>
+          <div className="muted">Only you can see this. When everyone's ready, put it on the TV{c.game !== 'huddle' && view.settings.buzzMode === 'host' ? ', read it out loud, then open the buzzers' : ''}.</div>
+          <div className="row" style={{ gap: 10, flexWrap: 'nowrap' }}>
+            <button className="btn big primary" style={{ flex: 2 }} onClick={() => send('host:showQuestion')}>{c.game === 'huddle' ? 'START THE HUDDLE ▶' : 'SHOW THE QUESTION ▶'}</button>
+            {c.q && <button className="btn big" style={{ flex: 1, fontSize: 18 }} onClick={() => send('host:void')}>Different question</button>}
+          </div>
+        </>
+      )}
+
+      {p === 'read' && <>{view.settings.buzzMode === 'host' && <div className="muted">Read the question out loud, then open the buzzers.</div>}{next('OPEN BUZZERS NOW')}</>}
       {p === 'buzz' && <><div className="muted">Waiting for a buzz… if nobody buzzes, it goes to a team rescue.</div>{next('NOBODY BUZZED → TEAM RESCUE', '')}</>}
       {(p === 'answer' || p === 'steal') && (
         <>
@@ -344,8 +361,8 @@ function Lineups({ view }) {
 function Tools({ view }) {
   const [team, setTeam] = useState('A');
   const c = view.cur;
-  const canVoid = c?.q && ['read', 'buzz', 'answer', 'steal', 'rescue'].includes(view.phase);
-  const canSwap = c?.isCrownGame && view.king && ['vote', 'spin', 'read', 'deck'].includes(view.phase);
+  const canVoid = c?.q && ['ready', 'read', 'buzz', 'answer', 'steal', 'rescue'].includes(view.phase);
+  const canSwap = c?.isCrownGame && view.king && ['vote', 'spin', 'ready', 'read', 'deck'].includes(view.phase);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <button className="btn small" disabled={!canVoid} onClick={() => send('host:void')}>New question (same players)</button>

@@ -52,6 +52,8 @@ For development, run `npm run dev:server` and `npm run dev:client` (Vite on port
 
 ## Host tips
 
+- After each spin the TV holds on the result ("Question coming up…") while the iPad shows the question and answer. Nothing appears on the TV or phones until the host taps **Show the question** (or **Start the huddle**). **Different question** swaps it before anyone sees it.
+- Setting **Buzzers open**: *After a pause* opens them automatically once the question has been up for a few seconds; *When I tap* waits for the host, so you can read the question out loud first.
 - Phones keep their seat if they lock or lose Wi-Fi. They rejoin by opening the page again.
 - If someone says the answer out loud instead of tapping, the host can tap it for them.
 - Host tools (on the iPad): new question, swap the challenger, skip the turn, fix scores, end the game, back to the lobby.

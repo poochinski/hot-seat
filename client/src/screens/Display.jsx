@@ -71,6 +71,7 @@ export function Screen({ view, now }) {
   let center = null;
   if (p === 'vote') center = <VoteCenter view={view} now={now} />;
   else if (p === 'ovy') center = <OvyCenter view={view} />;
+  else if (p === 'ready') center = <ReadyCenter view={view} />;
   else if (p === 'deck') center = <DeckCenter view={view} now={now} />;
   else if (p === 'huddle' || p === 'huddleReview') center = <HuddleCenter view={view} now={now} />;
   else if (p === 'result') center = <ResultCard view={view} />;
@@ -234,6 +235,28 @@ function SpinCenter({ view, onLanded }) {
       ) : (
         c.isCrownGame && <SeatNames view={view} />
       )}
+    </>
+  );
+}
+
+function ReadyCenter({ view }) {
+  const c = view.cur;
+  const huddle = c.game === 'huddle';
+  return (
+    <>
+      <div style={{ position: 'relative' }}>
+        <div aria-hidden="true" style={{ position: 'absolute', left: -26, right: -26, top: 142, height: 76, borderRadius: 14, background: 'linear-gradient(90deg,rgba(61,225,255,0),rgba(61,225,255,.35) 18%,rgba(47,107,255,.4) 50%,rgba(255,62,200,.35) 82%,rgba(255,62,200,0))', filter: 'blur(10px)' }} />
+        {c.spin && <Reels spin={c.spin} animate={false} />}
+      </div>
+      {huddle ? (
+        <div className="pc" style={{ fontSize: 34 }}>BOTH TEAMS, HUDDLE UP!</div>
+      ) : (
+        <>
+          {c.game === 'ovy' && <div className="label" style={{ fontSize: 15 }}>{c.ovyMode === 'oldest' ? 'Oldest' : 'Youngest'} on each team</div>}
+          <SeatNames view={view} />
+        </>
+      )}
+      <div className="pill gold breathe" style={{ fontSize: 20 }}>{huddle ? 'THE HUDDLE STARTS IN A MOMENT…' : 'QUESTION COMING UP…'}</div>
     </>
   );
 }

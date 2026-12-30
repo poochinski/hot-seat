@@ -33,6 +33,11 @@ host.on('view', async (v) => {
     await sleep(HOST_DELAY);
     if (phase === v.phase) host.emit('host:next');
   }
+  if (v.phase === 'ready') {
+    acted.add(key);
+    await sleep(HOST_DELAY);
+    if (phase === 'ready') host.emit('host:showQuestion');
+  }
   if (v.phase === 'huddleReview') {
     acted.add(key);
     await sleep(HOST_DELAY);

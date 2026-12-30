@@ -36,6 +36,7 @@ function checkInvariants(v) {
     });
   });
   if (v.cur?.q && v.cur.q.correct !== undefined && !['reveal'].includes(v.phase) && v.__role !== 'host') fail('answer leaked to a non-host screen');
+  if (v.__role !== 'host' && ['spin', 'ovy', 'ready'].includes(v.phase) && (v.cur?.q || v.cur?.huddle?.prompt)) fail(`question shown early on a ${v.__role} screen (${v.phase})`);
 }
 
 async function playGame(gameNo) {
@@ -76,6 +77,13 @@ async function playGame(gameNo) {
       if (v.phase === 'reveal' && v.cur?.q?.correct === undefined) fail('host missing correct answer');
       await sleep(30);
       host.emit('host:next');
+    }
+    if (v.phase === 'ready' && !acted.has(key)) {
+      acted.add(key);
+      if (v.cur.game !== 'huddle' && !v.cur.q) fail('host cannot see the question while it waits');
+      if (v.cur.game === 'huddle' && !v.cur.huddle.prompt) fail('host cannot see the huddle prompt while it waits');
+      await sleep(30);
+      host.emit('host:showQuestion');
     }
     if (v.phase === 'huddleReview' && !acted.has(key)) {
       acted.add(key);

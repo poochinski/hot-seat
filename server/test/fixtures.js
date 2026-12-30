@@ -34,6 +34,8 @@ setQ(Q("'80s", 'Movies', 'Which 1985 movie sent Marty McFly back in time in a De
 g.startSpin();
 snap('spin', 'Spin: the slot machine picks GAME · DECADE · TOPIC');
 g.afterSpin();
+snap('ready', 'After the spin: waits until the host shows the question');
+g.showQuestion();
 snap('read', 'Spin Trivia: reading the question');
 g.openBuzz();
 snap('buzz', 'Spin Trivia: buzzers live');
@@ -67,6 +69,7 @@ g.closeVote();
 snap('spin-vote', 'Spin after a vote: the odds each option had');
 setQ(Q("'60s", 'Music', 'Which Motown group was led by Diana Ross?', ['The Temptations', 'The Ronettes', 'The Supremes', 'The Shirelles'], 2));
 g.afterSpin();
+g.showQuestion();
 g.openBuzz();
 g.buzz(id('Jake'), g.cur.duel.armId, 388);
 g.buzz(id('Grandpa John'), g.cur.duel.armId, 640);
@@ -83,6 +86,7 @@ g.cur = { id: 'turnL', game: 'trivia', a: id('Jake'), b: id('Mia'), kingAtStart:
 setQ(Q('2010s', 'Movies', "Which 2013 Disney movie features the song 'Let It Go'?", ['Moana', 'Frozen', 'Tangled', 'Encanto'], 1));
 g.cur.spin = { id: 'sL', game: 'trivia', decade: '2010s', topic: 'Movies' };
 g.afterSpin();
+g.showQuestion();
 g.openBuzz();
 g.buzz(id('Jake'), g.cur.duel.armId, 301);
 g.buzz(id('Mia'), g.cur.duel.armId, 455);
@@ -137,6 +141,8 @@ function huddle(prompt, adds, nameSuffix, title) {
   g.cur.huddle = { prompt: h.prompt, answers: h.answers, secs: h.secs || 90, lists: { A: [], B: [] } };
   g.cur.decade = h.d; g.cur.topic = h.t; g.cur.spin.decade = h.d; g.cur.spin.topic = h.t;
   g.afterSpin();
+  if (nameSuffix === '') snap('huddle-ready', 'Team Huddle: waits until the host starts it');
+  g.showQuestion();
   adds.forEach(([who, text]) => g.huddleAdd(id(who), text));
   if (nameSuffix === '') snap('huddle', 'Team Huddle: both teams talk and type');
   g.endHuddle();
