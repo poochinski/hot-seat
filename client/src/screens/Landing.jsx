@@ -91,7 +91,12 @@ export default function Landing() {
             </button>
           ))}
         </div>
-        <div style={{ fontSize: 12, color: connected ? 'var(--green)' : 'var(--ink-3)' }}>{connected ? 'Connected' : 'Connecting…'}</div>
+        <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
+          <button onClick={() => navigate('/editor')} style={{ background: 'none', border: '1.5px solid rgba(140,170,255,.4)', borderRadius: 999, color: 'var(--ink-2)', fontSize: 14, fontWeight: 600, padding: '8px 16px', cursor: 'pointer' }}>
+            ✎ Question editor
+          </button>
+          <span style={{ fontSize: 12, color: connected ? 'var(--green)' : 'var(--ink-3)' }}>{connected ? 'Connected' : 'Connecting…'}</span>
+        </div>
       </div>
     </div>
   );

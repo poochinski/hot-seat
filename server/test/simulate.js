@@ -2,6 +2,9 @@
 // Usage: node server/test/simulate.js [games]
 process.env.HOTSEAT_SPEED = process.env.HOTSEAT_SPEED || '25';
 process.env.PORT = process.env.PORT || '5099';
+// a throwaway question file, so tests never touch real edits
+process.env.HOTSEAT_DATA_FILE = require('path').join(require('os').tmpdir(), `hotseat-test-${process.pid}.json`);
+delete process.env.DATABASE_URL;
 require('../index.js');
 const { io } = require('socket.io-client');
 

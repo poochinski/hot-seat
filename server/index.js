@@ -3,6 +3,7 @@ const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
 const { Game } = require('./game');
+const store = require('./store');
 
 const app = express();
 const server = http.createServer(app);
@@ -100,6 +101,40 @@ io.on('connection', (socket) => {
   asHost('host:endGame', () => game.finale());
   asHost('host:lobby', () => game.backToLobby());
 
+  // ─── question editor (/editor) ──────────────────────────────────────────────
+  // Edits go straight to the database; the next question the game picks uses them.
+  const editorAction = (event, fn) => socket.on(event, async (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    try {
+      reply({ ok: true, ...(await fn(payload || {})) });
+    } catch (e) {
+      if (!(e instanceof store.InputError)) console.error(`[editor] ${event}:`, e.message);
+      reply({ ok: false, error: e instanceof store.InputError ? e.message : 'Something went wrong saving that. Try again.' });
+    }
+  });
+  socket.on('editor:get', () => {
+    socket.join('editors');
+    socket.emit('editor:data', { ...store.info(), trivia: store.triviaAll(), huddle: store.huddleAll() });
+  });
+  editorAction('editor:saveTrivia', async (q) => {
+    const item = await store.saveTrivia(q);
+    io.to('editors').emit('editor:trivia', { item });
+    return { item };
+  });
+  editorAction('editor:deleteTrivia', async ({ id }) => {
+    if (await store.removeTrivia(id)) io.to('editors').emit('editor:trivia', { removed: id });
+    return {};
+  });
+  editorAction('editor:saveHuddle', async (h) => {
+    const item = await store.saveHuddle(h);
+    io.to('editors').emit('editor:huddle', { item });
+    return { item };
+  });
+  editorAction('editor:deleteHuddle', async ({ id }) => {
+    if (await store.removeHuddle(id)) io.to('editors').emit('editor:huddle', { removed: id });
+    return {};
+  });
+
   socket.on('disconnect', () => {
     if (socket.data.role === 'player' && socket.data.pid) {
       game.detach(socket.data.pid);
@@ -116,4 +151,6 @@ app.use(express.static(clientBuild));
 app.get('/{*path}', (req, res) => res.sendFile(path.join(clientBuild, 'index.html')));
 
 const PORT = process.env.PORT || 5000;
-server.listen(PORT, () => console.log(`Hot Seat server running on http://localhost:${PORT}`));
+store.init().finally(() => {
+  server.listen(PORT, () => console.log(`Hot Seat server running on http://localhost:${PORT}`));
+});

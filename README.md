@@ -61,12 +61,31 @@ For development, run `npm run dev:server` and `npm run dev:client` (Vite on port
 - If someone says the answer out loud instead of tapping, the host can tap it for them.
 - Host tools (on the iPad): new question, swap the challenger, skip the turn, fix scores, end the round after this turn, end the game, back to the lobby.
 
+## Question editor
+
+Open **/editor** (or tap **Question editor** on the splash page). It works on a laptop, iPad or phone.
+
+- **Spin Trivia:** search, filter by decade and topic, add, edit, delete, or switch a question off without deleting it. The grid at the top shows how many questions each decade and topic has, so you can see what needs more.
+- **Team Huddle:** add or edit "name as many" lists. One answer per line; other spellings that should count go after ` / ` (a slash with spaces around it), like `Peter / Pete`.
+- Changes save right away, and the game uses them the next time it picks a question, even mid-game.
+
+### Saving edits on Railway (do this once)
+
+Edits are kept in a Postgres database, the same setup as Jaypardy:
+
+1. In the Hot Seat project on Railway, click **+ New → Database → PostgreSQL**.
+2. Open the **hot-seat** service → **Variables** → **New Variable** → add a reference: name `DATABASE_URL`, value `${{Postgres.DATABASE_URL}}`.
+3. Railway redeploys. On first start the server adds all built-in questions (about 900) and huddle lists to the database. The deploy log says `[db] Postgres ready`.
+
+Without a database the editor still works, but edits are saved to a file that Railway wipes on every redeploy (the editor shows a yellow warning when that's the case). Questions you edit or delete never come back on a redeploy; new questions added to the data files later still get picked up.
+
+Spin Trivia questions marked "MillionaireDB" come from the [MillionaireDB question sheet](https://docs.google.com/spreadsheets/d/1-SYaM0xz_f7YLtMnIk6WkyDa78JOsk-mJD37diF-Vuc) by MrMartley64, picked from the easier levels and sorted into decade and topic.
+
 ## Adding questions
 
-All content lives in `server/data/`:
+The easiest way is the question editor above. The built-in lists in `server/data/` are only used to fill a new database:
 
-- `trivia.js`: `{ d: "'80s", t: 'Movies', q: 'Question?', a: ['Correct', 'Wrong 1', 'Wrong 2', 'Wrong 3'], f: 'Optional fun fact' }`. The first answer is always the correct one; the game shuffles them. Decades: `'50s '60s '70s '80s '90s 2000s 2010s 2020s`. Topics: `Music Movies TV Sports News Pop Culture`.
+- `trivia.js` and `trivia-millionaire.js`: `{ d: "'80s", t: 'Movies', q: 'Question?', a: ['Correct', 'Wrong 1', 'Wrong 2', 'Wrong 3'], f: 'Optional fun fact' }`. The first answer is always the correct one; the game shuffles them. Decades: `'50s '60s '70s '80s '90s 2000s 2010s 2020s`. Topics: `Music Movies TV Sports News Pop Culture`.
 - `huddle.js`: a prompt plus a list of answers, each with optional `alias` spellings. Matching already ignores "the", plurals, punctuation and one typo.
 - `faceoff.js`: picture decks. Each picture is an emoji with its name.
 
-Excel / Google Sheets import is on the list for after the first test.

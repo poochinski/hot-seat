@@ -1,11 +1,9 @@
 // Hot Seat game engine. The server owns all state; screens only send intents.
-const { TRIVIA } = require('./data/trivia');
-const { HUDDLE } = require('./data/huddle');
+const bank = require('./store');
+const { DECADES, TOPICS } = require('./data/categories');
 const { DECKS } = require('./data/faceoff');
 const { keyOf, findAnswer } = require('./match');
 
-const DECADES = ["'50s", "'60s", "'70s", "'80s", "'90s", '2000s', '2010s', '2020s'];
-const TOPICS = ['Music', 'Movies', 'TV', 'Sports', 'News', 'Pop Culture'];
 const GAME_LABEL = { trivia: 'Spin Trivia', faceoff: 'Face-Off', huddle: 'Team Huddle', ovy: 'Old vs Young' };
 const CROWN_GAMES = new Set(['trivia', 'faceoff']);
 
@@ -343,8 +341,8 @@ class Game {
   // ─── questions ──────────────────────────────────────────────────────────────
   availableCombos(decades) {
     const seen = new Map();
-    TRIVIA.forEach((q, i) => {
-      if (this.usedQ.has(i)) return;
+    bank.activeTrivia().forEach((q) => {
+      if (this.usedQ.has(q.id)) return;
       if (decades && !decades.includes(q.d)) return;
       seen.set(q.d + '|' + q.t, { decade: q.d, topic: q.t });
     });
@@ -357,13 +355,14 @@ class Game {
   }
 
   useQuestion(decade, topic) {
-    let pool = TRIVIA.map((q, i) => i).filter((i) => !this.usedQ.has(i) && TRIVIA[i].d === decade && TRIVIA[i].t === topic);
-    if (!pool.length) pool = TRIVIA.map((q, i) => i).filter((i) => !this.usedQ.has(i) && TRIVIA[i].d === decade);
-    if (!pool.length) pool = TRIVIA.map((q, i) => i).filter((i) => !this.usedQ.has(i));
-    if (!pool.length) { this.usedQ.clear(); pool = TRIVIA.map((q, i) => i); }
-    const idx = pick(pool);
-    this.usedQ.add(idx);
-    const src = TRIVIA[idx];
+    const all = bank.activeTrivia();
+    const fresh = all.filter((q) => !this.usedQ.has(q.id));
+    let pool = fresh.filter((q) => q.d === decade && q.t === topic);
+    if (!pool.length) pool = fresh.filter((q) => q.d === decade);
+    if (!pool.length) pool = fresh;
+    if (!pool.length) { this.usedQ.clear(); pool = all; }
+    const src = pick(pool);
+    this.usedQ.add(src.id);
     const order = shuffle([0, 1, 2, 3]);
     this.cur.decade = src.d;
     this.cur.topic = src.t;
@@ -826,11 +825,11 @@ class Game {
 
   // ─── Team Huddle ────────────────────────────────────────────────────────────
   setupHuddle() {
-    let pool = HUDDLE.map((h, i) => i).filter((i) => !this.usedH.has(i));
-    if (!pool.length) { this.usedH.clear(); pool = HUDDLE.map((h, i) => i); }
-    const idx = pick(pool);
-    this.usedH.add(idx);
-    const h = HUDDLE[idx];
+    const all = bank.activeHuddle();
+    let pool = all.filter((h) => !this.usedH.has(h.id));
+    if (!pool.length) { this.usedH.clear(); pool = all; }
+    const h = pick(pool);
+    this.usedH.add(h.id);
     const c = this.cur;
     c.decade = h.d;
     c.topic = h.t;

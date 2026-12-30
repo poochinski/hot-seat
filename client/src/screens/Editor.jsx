@@ -1,0 +1,400 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { socket } from '../socket';
+
+// Question editor: add, change, switch off or delete Spin Trivia questions and
+// Team Huddle lists. Everything saves to the server's database right away, and
+// the game uses the change the next time it picks a question.
+
+const PAGE = 60;
+const TIMERS = [[0, 'Game default'], [60, '60 seconds'], [90, '90 seconds'], [120, '2 minutes'], [150, '2½ minutes'], [180, '3 minutes']];
+const keyOf = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+function upsert(list, { item, removed }) {
+  if (removed != null) return list.filter((x) => String(x.id) !== String(removed));
+  return list.some((x) => String(x.id) === String(item.id)) ? list.map((x) => (String(x.id) === String(item.id) ? item : x)) : [...list, item];
+}
+
+function emitAck(event, payload) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ ok: false, error: "The server didn't answer. Check the connection and try again." }), 8000);
+    socket.emit(event, payload, (res) => { clearTimeout(timer); resolve(res || { ok: false, error: 'No answer from the server.' }); });
+  });
+}
+
+export default function Editor() {
+  const [data, setData] = useState(null);
+  const [connected, setConnected] = useState(socket.connected);
+  const [tab, setTab] = useState('trivia');
+
+  useEffect(() => {
+    const get = () => socket.emit('editor:get');
+    const onConnect = () => { setConnected(true); get(); };
+    const onDisconnect = () => setConnected(false);
+    const onData = (d) => setData(d);
+    const onTrivia = (msg) => setData((d) => d && { ...d, trivia: upsert(d.trivia, msg) });
+    const onHuddle = (msg) => setData((d) => d && { ...d, huddle: upsert(d.huddle, msg) });
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('editor:data', onData);
+    socket.on('editor:trivia', onTrivia);
+    socket.on('editor:huddle', onHuddle);
+    if (socket.connected) get();
+    return () => {
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('editor:data', onData);
+      socket.off('editor:trivia', onTrivia);
+      socket.off('editor:huddle', onHuddle);
+    };
+  }, []);
+
+  return (
+    <div className="pt-bg ed">
+      <header className="ed-head">
+        <Link to="/" className="ed-back">← Home</Link>
+        <div className="pc ed-title">HOT SEAT <span>· Question editor</span></div>
+        {!connected && <span className="pill quiet ed-status">Reconnecting…</span>}
+      </header>
+      {data && <ModeBanner data={data} />}
+      <div className="ed-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'trivia'} className={`ed-tab ${tab === 'trivia' ? 'on' : ''}`} onClick={() => setTab('trivia')}>
+          Spin Trivia {data && <span>{data.trivia.length}</span>}
+        </button>
+        <button role="tab" aria-selected={tab === 'huddle'} className={`ed-tab ${tab === 'huddle' ? 'on' : ''}`} onClick={() => setTab('huddle')}>
+          Team Huddle {data && <span>{data.huddle.length}</span>}
+        </button>
+      </div>
+      {!data ? <div className="muted ed-loading">Loading questions…</div>
+        : tab === 'trivia' ? <TriviaTab data={data} /> : <HuddleTab data={data} />}
+    </div>
+  );
+}
+
+function ModeBanner({ data }) {
+  if (data.problem) return <div className="ed-banner bad">{data.problem}</div>;
+  if (data.mode === 'postgres') return null;
+  if (data.mode === 'file') {
+    return <div className="ed-banner warn">Saving to a file on the server. On Railway that file is wiped on every redeploy. Add a Postgres database to the project so edits stick (see the README).</div>;
+  }
+  return <div className="ed-banner bad">Not saving anywhere: edits last until the server restarts.</div>;
+}
+
+// ─── Spin Trivia ──────────────────────────────────────────────────────────────
+function TriviaTab({ data }) {
+  const { trivia, decades, topics } = data;
+  const [search, setSearch] = useState('');
+  const [decade, setDecade] = useState('');
+  const [topic, setTopic] = useState('');
+  const [status, setStatus] = useState('');
+  const [shown, setShown] = useState(PAGE);
+  const [editing, setEditing] = useState(null);
+
+  const counts = useMemo(() => {
+    const c = {};
+    for (const q of trivia) if (q.enabled) c[q.d + '|' + q.t] = (c[q.d + '|' + q.t] || 0) + 1;
+    return c;
+  }, [trivia]);
+
+  const list = useMemo(() => {
+    const s = search.trim().toLowerCase();
+    const rank = (q) => decades.indexOf(q.d) * 10 + topics.indexOf(q.t);
+    return trivia
+      .filter((q) => (!decade || q.d === decade) && (!topic || q.t === topic))
+      .filter((q) => !status || (status === 'on' ? q.enabled : !q.enabled))
+      .filter((q) => !s || q.q.toLowerCase().includes(s) || q.a.some((a) => a.toLowerCase().includes(s)))
+      .sort((a, b) => rank(a) - rank(b) || String(a.q).localeCompare(String(b.q)));
+  }, [trivia, search, decade, topic, status, decades, topics]);
+
+  useEffect(() => setShown(PAGE), [search, decade, topic, status]);
+
+  const onCount = trivia.filter((q) => q.enabled).length;
+  const pickCell = (d, t) => {
+    if (decade === d && topic === t) { setDecade(''); setTopic(''); } else { setDecade(d); setTopic(t); }
+  };
+
+  return (
+    <div className="ed-body">
+      <div className="card ed-grid-card">
+        <div className="ed-grid-head">
+          <strong>{onCount} questions in the game</strong>
+          <span className="tiny">Tap a box to see those questions. Red means none yet.</span>
+        </div>
+        <div className="ed-grid-scroll">
+          <table className="ed-grid">
+            <thead><tr><th />{topics.map((t) => <th key={t}>{t}</th>)}</tr></thead>
+            <tbody>
+              {decades.map((d) => (
+                <tr key={d}>
+                  <th>{d}</th>
+                  {topics.map((t) => {
+                    const n = counts[d + '|' + t] || 0;
+                    const sel = decade === d && topic === t;
+                    return (
+                      <td key={t}>
+                        <button className={`ed-cell ${n === 0 ? 'zero' : n < 4 ? 'low' : ''} ${sel ? 'sel' : ''}`} onClick={() => pickCell(d, t)} aria-label={`${d} ${t}: ${n} questions`}>{n}</button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="ed-filters">
+        <input className="field ed-search" type="search" placeholder="Search questions and answers" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select className="field" value={decade} onChange={(e) => setDecade(e.target.value)} aria-label="Decade">
+          <option value="">All decades</option>
+          {decades.map((d) => <option key={d}>{d}</option>)}
+        </select>
+        <select className="field" value={topic} onChange={(e) => setTopic(e.target.value)} aria-label="Topic">
+          <option value="">All topics</option>
+          {topics.map((t) => <option key={t}>{t}</option>)}
+        </select>
+        <select className="field" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="In the game">
+          <option value="">On and off</option>
+          <option value="on">In the game</option>
+          <option value="off">Switched off</option>
+        </select>
+        <button className="btn primary" onClick={() => setEditing({ d: decade || decades[3], t: topic || topics[0], q: '', a: ['', '', '', ''], f: '', enabled: true })}>+ New question</button>
+      </div>
+
+      <div className="tiny ed-count">{list.length === trivia.length ? `${list.length} questions` : `${list.length} of ${trivia.length} questions`}</div>
+      <div className="ed-list">
+        {list.slice(0, shown).map((q) => <TriviaRow key={q.id} q={q} onEdit={() => setEditing(q)} />)}
+        {list.length === 0 && <div className="card muted">No questions match. Try clearing the filters, or add one.</div>}
+      </div>
+      {list.length > shown && <button className="btn ed-more" onClick={() => setShown((n) => n + PAGE)}>Show more ({list.length - shown} left)</button>}
+      {editing && <TriviaForm data={data} initial={editing} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+function Toggle({ on, onChange, label }) {
+  return (
+    <button className={`ed-toggle ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label={label} onClick={onChange}>
+      <span className="knob" /><span className="txt">{on ? 'On' : 'Off'}</span>
+    </button>
+  );
+}
+
+function TriviaRow({ q, onEdit }) {
+  const [busy, setBusy] = useState(false);
+  const flip = async () => {
+    setBusy(true);
+    const res = await emitAck('editor:saveTrivia', { ...q, enabled: !q.enabled });
+    setBusy(false);
+    if (!res.ok) window.alert(res.error);
+  };
+  return (
+    <div className={`card ed-row ${q.enabled ? '' : 'off'}`}>
+      <div className="ed-row-main" onClick={onEdit} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onEdit()}>
+        <div className="ed-chips"><span className="ed-chip">{q.d}</span><span className="ed-chip">{q.t}</span>{q.source === 'Editor' && <span className="ed-chip new">Added here</span>}</div>
+        <div className="ed-q">{q.q}</div>
+        <div className="ed-a"><span className="right">✓ {q.a[0]}</span><span className="wrong">{q.a.slice(1).join(' · ')}</span></div>
+      </div>
+      <div className="ed-row-side">
+        <Toggle on={q.enabled} onChange={busy ? undefined : flip} label="In the game" />
+        <button className="btn small" onClick={onEdit}>Edit</button>
+      </div>
+    </div>
+  );
+}
+
+function Sheet({ title, children, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = ''; };
+  }, [onClose]);
+  return (
+    <div className="ed-sheet-wrap" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="ed-sheet" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="ed-sheet-head"><strong className="pc">{title}</strong><button className="btn small ghost" onClick={onClose} aria-label="Close">✕</button></div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function FormButtons({ isNew, saving, onSave, onDelete, onClose, what }) {
+  return (
+    <div className="ed-form-buttons">
+      {!isNew && <button className="btn red small" disabled={saving} onClick={() => window.confirm(`Delete this ${what} for good?`) && onDelete()}>Delete</button>}
+      <span style={{ flex: 1 }} />
+      <button className="btn ghost" disabled={saving} onClick={onClose}>Cancel</button>
+      <button className="btn primary" disabled={saving} onClick={onSave}>{saving ? 'Saving…' : 'Save'}</button>
+    </div>
+  );
+}
+
+function TriviaForm({ data, initial, onClose }) {
+  const isNew = initial.id == null;
+  const [f, setF] = useState({ ...initial, a: [...initial.a], f: initial.f || '' });
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const setA = (i, v) => setF((x) => ({ ...x, a: x.a.map((y, j) => (j === i ? v : y)) }));
+
+  const dup = useMemo(() => {
+    const k = keyOf(f.q);
+    return k.length > 10 && data.trivia.some((q) => keyOf(q.q) === k && String(q.id) !== String(initial.id));
+  }, [f.q, data.trivia, initial.id]);
+
+  const save = async () => {
+    setSaving(true);
+    setError('');
+    const res = await emitAck('editor:saveTrivia', f);
+    setSaving(false);
+    if (res.ok) onClose(); else setError(res.error);
+  };
+  const remove = async () => {
+    setSaving(true);
+    const res = await emitAck('editor:deleteTrivia', { id: initial.id });
+    setSaving(false);
+    if (res.ok) onClose(); else setError(res.error);
+  };
+
+  return (
+    <Sheet title={isNew ? 'New question' : 'Edit question'} onClose={onClose}>
+      <div className="ed-form">
+        <div className="ed-two">
+          <label>Decade
+            <select className="field" value={f.d} onChange={(e) => set('d', e.target.value)}>{data.decades.map((d) => <option key={d}>{d}</option>)}</select>
+          </label>
+          <label>Topic
+            <select className="field" value={f.t} onChange={(e) => set('t', e.target.value)}>{data.topics.map((t) => <option key={t}>{t}</option>)}</select>
+          </label>
+        </div>
+        <label>Question
+          <textarea className="field" rows={3} maxLength={300} value={f.q} onChange={(e) => set('q', e.target.value)} placeholder="Which band sang 'Hey Jude'?" autoFocus={isNew} />
+        </label>
+        {dup && <div className="ed-warn">This question is already in the list.</div>}
+        <label className="right">Right answer
+          <input className="field" maxLength={120} value={f.a[0]} onChange={(e) => setA(0, e.target.value)} placeholder="The Beatles" />
+        </label>
+        <div className="ed-wrongs">
+          {[1, 2, 3].map((i) => (
+            <label key={i}>Wrong answer {i}
+              <input className="field" maxLength={120} value={f.a[i]} onChange={(e) => setA(i, e.target.value)} />
+            </label>
+          ))}
+        </div>
+        <label>Fun fact <span className="tiny">(optional, shown after the answer)</span>
+          <textarea className="field" rows={2} maxLength={300} value={f.f} onChange={(e) => set('f', e.target.value)} />
+        </label>
+        <label className="ed-check"><input type="checkbox" checked={f.enabled} onChange={(e) => set('enabled', e.target.checked)} /> In the game</label>
+        <div className="tiny">The game shuffles the answers, so the right one won't always be first.</div>
+        {error && <div className="ed-error" role="alert">{error}</div>}
+        <FormButtons isNew={isNew} saving={saving} onSave={save} onDelete={remove} onClose={onClose} what="question" />
+      </div>
+    </Sheet>
+  );
+}
+
+// ─── Team Huddle ──────────────────────────────────────────────────────────────
+const answersToText = (answers) => answers.map((x) => [x.a, ...(x.alias || [])].join(' / ')).join('\n');
+const textToAnswers = (text) => text.split('\n').map((line) => line.split(/\s+\/\s+/).map((s) => s.trim()).filter(Boolean))
+  .filter((parts) => parts.length).map(([a, ...alias]) => ({ a, alias }));
+
+function HuddleTab({ data }) {
+  const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState(null);
+  const list = useMemo(() => {
+    const s = search.trim().toLowerCase();
+    return data.huddle.filter((h) => !s || h.prompt.toLowerCase().includes(s) || h.answers.some((a) => a.a.toLowerCase().includes(s)));
+  }, [data.huddle, search]);
+
+  return (
+    <div className="ed-body">
+      <div className="ed-filters">
+        <input className="field ed-search" type="search" placeholder="Search lists and answers" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <button className="btn primary" onClick={() => setEditing({ d: data.decades[3], t: data.topics[0], prompt: '', answers: [], secs: null, enabled: true })}>+ New list</button>
+      </div>
+      <div className="tiny ed-count">{data.huddle.filter((h) => h.enabled).length} lists in the game</div>
+      <div className="ed-list">
+        {list.map((h) => <HuddleRow key={h.id} h={h} onEdit={() => setEditing(h)} />)}
+        {list.length === 0 && <div className="card muted">No lists match.</div>}
+      </div>
+      {editing && <HuddleForm data={data} initial={editing} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+function HuddleRow({ h, onEdit }) {
+  const [busy, setBusy] = useState(false);
+  const flip = async () => {
+    setBusy(true);
+    const res = await emitAck('editor:saveHuddle', { ...h, enabled: !h.enabled });
+    setBusy(false);
+    if (!res.ok) window.alert(res.error);
+  };
+  return (
+    <div className={`card ed-row ${h.enabled ? '' : 'off'}`}>
+      <div className="ed-row-main" onClick={onEdit} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onEdit()}>
+        <div className="ed-chips"><span className="ed-chip">{h.d}</span><span className="ed-chip">{h.t}</span><span className="ed-chip">{h.answers.length} answers</span>{h.secs && <span className="ed-chip">{h.secs}s</span>}</div>
+        <div className="ed-q">{h.prompt}</div>
+        <div className="ed-a"><span className="wrong">{h.answers.slice(0, 8).map((a) => a.a).join(' · ')}{h.answers.length > 8 ? ' …' : ''}</span></div>
+      </div>
+      <div className="ed-row-side">
+        <Toggle on={h.enabled} onChange={busy ? undefined : flip} label="In the game" />
+        <button className="btn small" onClick={onEdit}>Edit</button>
+      </div>
+    </div>
+  );
+}
+
+function HuddleForm({ data, initial, onClose }) {
+  const isNew = initial.id == null;
+  const [f, setF] = useState({ ...initial, secs: initial.secs || 0 });
+  const [text, setText] = useState(answersToText(initial.answers));
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const parsed = useMemo(() => textToAnswers(text), [text]);
+
+  const save = async () => {
+    setSaving(true);
+    setError('');
+    const res = await emitAck('editor:saveHuddle', { ...f, secs: f.secs || null, answers: parsed });
+    setSaving(false);
+    if (res.ok) onClose(); else setError(res.error);
+  };
+  const remove = async () => {
+    setSaving(true);
+    const res = await emitAck('editor:deleteHuddle', { id: initial.id });
+    setSaving(false);
+    if (res.ok) onClose(); else setError(res.error);
+  };
+
+  return (
+    <Sheet title={isNew ? 'New huddle list' : 'Edit huddle list'} onClose={onClose}>
+      <div className="ed-form">
+        <label>Prompt
+          <input className="field" maxLength={160} value={f.prompt} onChange={(e) => set('prompt', e.target.value)} placeholder="Name the kids on 'The Brady Bunch'" autoFocus={isNew} />
+        </label>
+        <div className="ed-two">
+          <label>Decade <span className="tiny">(shown on the reels)</span>
+            <select className="field" value={f.d} onChange={(e) => set('d', e.target.value)}>{data.decades.map((d) => <option key={d}>{d}</option>)}</select>
+          </label>
+          <label>Topic
+            <select className="field" value={f.t} onChange={(e) => set('t', e.target.value)}>{data.topics.map((t) => <option key={t}>{t}</option>)}</select>
+          </label>
+        </div>
+        <label>Timer
+          <select className="field" value={f.secs} onChange={(e) => set('secs', Number(e.target.value))}>{TIMERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        </label>
+        <label>Answers <span className="tiny">({parsed.length}) one per line. Other spellings that should count go after a slash with spaces around it.</span>
+          <textarea className="field ed-answers" rows={12} value={text} onChange={(e) => setText(e.target.value)} placeholder={'Greg\nMarcia\nPeter / Pete\nAlice / Alice Nelson'} spellCheck={false} />
+        </label>
+        <div className="tiny">The game already forgives capital letters, "the", plurals and small typos, so you only need real alternatives here.</div>
+        <label className="ed-check"><input type="checkbox" checked={f.enabled} onChange={(e) => set('enabled', e.target.checked)} /> In the game</label>
+        {error && <div className="ed-error" role="alert">{error}</div>}
+        <FormButtons isNew={isNew} saving={saving} onSave={save} onDelete={remove} onClose={onClose} what="list" />
+      </div>
+    </Sheet>
+  );
+}
