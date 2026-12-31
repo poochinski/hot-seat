@@ -174,12 +174,13 @@ io.on('connection', (socket) => {
 
 // ─── http ─────────────────────────────────────────────────────────────────────
 // pictures uploaded in the editor
-app.get('/img/:id', async (req, res) => {
+app.get('/img/:ref', async (req, res) => {
   try {
-    const img = await store.getImage(req.params.id);
-    if (!img) return res.status(404).end();
+    const img = await store.getImage(req.params.ref);
+    if (!img) return res.status(404).set('Cache-Control', 'no-store').end();
     res.set('Content-Type', img.mime);
-    res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    // fingerprinted addresses never change, so they can be kept forever; bare numbers can't
+    res.set('Cache-Control', img.exact ? 'public, max-age=31536000, immutable' : 'no-cache');
     res.send(img.data);
   } catch (e) {
     console.error('[img]', e.message);

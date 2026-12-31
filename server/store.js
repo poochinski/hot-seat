@@ -13,6 +13,7 @@
 // data files later are still picked up.
 
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const { TRIVIA } = require('./data/trivia');
 const { MILLIONAIRE } = require('./data/trivia-millionaire');
@@ -91,7 +92,11 @@ function cleanHuddle(input) {
   return { d, t, prompt, answers, secs, enabled: input.enabled !== false };
 }
 
-const IMG_RE = /^\/(fo\/[a-z0-9/_.-]+|img\/\d+)$/i;
+// uploaded pictures live at /img/<number>-<fingerprint>. The fingerprint is part of the address
+// so two different pictures can never share one (numbers restart when storage is reset, and
+// browsers keep pictures for a long time).
+const IMG_RE = /^\/(fo\/[a-z0-9/_.-]+|img\/\d+(-[a-f0-9]{8,64})?)$/i;
+const fingerprint = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
 function cleanDeck(input) {
   const name = clip(input.name, 40);
   if (name.length < 2) throw new InputError('Give the deck a name.');
@@ -150,6 +155,7 @@ async function initPostgres() {
     created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW())`);
   await pool.query(`CREATE TABLE IF NOT EXISTS images (
     id SERIAL PRIMARY KEY, mime TEXT NOT NULL, data BYTEA NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())`);
+  await pool.query('ALTER TABLE images ADD COLUMN IF NOT EXISTS hash TEXT');
   await pool.query(`CREATE TABLE IF NOT EXISTS seeds (kind TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (kind, key))`);
 
   // add any built-in questions this database hasn't seen before
@@ -186,6 +192,26 @@ async function initPostgres() {
   trivia = (await pool.query('SELECT * FROM trivia ORDER BY id')).rows.map(rowTrivia);
   huddle = (await pool.query('SELECT * FROM huddle ORDER BY id')).rows.map(rowHuddle);
   decks = (await pool.query('SELECT * FROM decks ORDER BY id')).rows.map(rowDeck);
+
+  // older pictures: add fingerprints, then point decks at the fingerprinted addresses
+  for (const r of (await pool.query('SELECT id, data FROM images WHERE hash IS NULL')).rows) {
+    await pool.query('UPDATE images SET hash=$1 WHERE id=$2', [fingerprint(r.data), r.id]);
+  }
+  const hashes = new Map((await pool.query('SELECT id, hash FROM images')).rows.map((r) => [String(r.id), r.hash]));
+  const upgrade = (img) => {
+    const m = /^\/img\/(\d+)$/.exec(img || '');
+    return m && hashes.has(m[1]) ? `/img/${m[1]}-${hashes.get(m[1])}` : img;
+  };
+  for (const d of decks) {
+    const items = d.items.map((it) => (it.img ? { ...it, img: upgrade(it.img) } : it));
+    const icon = upgrade(d.icon);
+    if (icon !== d.icon || items.some((it, i) => it.img !== d.items[i].img)) {
+      await pool.query('UPDATE decks SET items=$1, icon=$2 WHERE id=$3', [JSON.stringify(items), icon, Number(d.id)]);
+      d.items = items;
+      d.icon = icon;
+      console.log(`[db] gave the "${d.name}" deck fingerprinted picture addresses`);
+    }
+  }
   mode = 'postgres';
 }
 
@@ -380,9 +406,10 @@ async function saveImage(mime, base64OrBuffer) {
   const data = Buffer.isBuffer(base64OrBuffer) ? base64OrBuffer : Buffer.from(String(base64OrBuffer || ''), 'base64');
   if (data.length < 100) throw new InputError("That picture didn't come through. Try again.");
   if (data.length > 3 * 1024 * 1024) throw new InputError('That picture is too big (3 MB max).');
+  const hash = fingerprint(data);
   if (mode === 'postgres') {
-    const r = await pool.query('INSERT INTO images (mime, data) VALUES ($1,$2) RETURNING id', [mime, data]);
-    return `/img/${r.rows[0].id}`;
+    const r = await pool.query('INSERT INTO images (mime, data, hash) VALUES ($1,$2,$3) RETURNING id', [mime, data, hash]);
+    return `/img/${r.rows[0].id}-${hash}`;
   }
   if (mode === 'file') {
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -390,28 +417,36 @@ async function saveImage(mime, base64OrBuffer) {
     const id = fileState.nextImage++;
     fs.writeFileSync(path.join(UPLOAD_DIR, `${id}.${MIMES[mime]}`), data);
     writeFile();
-    return `/img/${id}`;
+    return `/img/${id}-${hash}`;
   }
   const id = memImages.size + 1;
-  memImages.set(id, { mime, data });
-  return `/img/${id}`;
+  memImages.set(id, { mime, data, hash });
+  return `/img/${id}-${hash}`;
 }
 
-async function getImage(id) {
-  const n = Number(id);
-  if (!Number.isInteger(n) || n < 1) return null;
+// ref is "<number>-<fingerprint>" (or a bare number from before fingerprints). A fingerprint
+// that doesn't match the stored picture means a stale address: nothing is served.
+async function getImage(ref) {
+  const m = /^(\d+)(?:-([a-f0-9]{8,64}))?$/i.exec(String(ref || ''));
+  if (!m) return null;
+  const n = Number(m[1]);
+  const want = m[2] ? m[2].toLowerCase() : null;
+  let img = null;
   if (mode === 'postgres') {
-    const r = await pool.query('SELECT mime, data FROM images WHERE id=$1', [n]);
-    return r.rows[0] || null;
-  }
-  if (mode === 'file') {
+    const r = await pool.query('SELECT mime, data, hash FROM images WHERE id=$1', [n]);
+    img = r.rows[0] || null;
+  } else if (mode === 'file') {
     for (const [mime, ext] of Object.entries(MIMES)) {
       const p = path.join(UPLOAD_DIR, `${n}.${ext}`);
-      if (fs.existsSync(p)) return { mime, data: fs.readFileSync(p) };
+      if (fs.existsSync(p)) { img = { mime, data: fs.readFileSync(p) }; break; }
     }
-    return null;
+  } else {
+    img = memImages.get(n) || null;
   }
-  return memImages.get(n) || null;
+  if (!img) return null;
+  const hash = img.hash || fingerprint(img.data);
+  if (want && !hash.startsWith(want)) return null;
+  return { mime: img.mime, data: img.data, exact: !!want };
 }
 
 module.exports = {
