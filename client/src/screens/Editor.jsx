@@ -497,7 +497,6 @@ function DeckForm({ initial, onClose }) {
   const [hint, setHint] = useState('');
   const [bulk, setBulk] = useState(null); // 'answers' | 'auto' panel
   const [answersText, setAnswersText] = useState('');
-  const [replaceAll, setReplaceAll] = useState(false);
   const stopRef = useRef(false);
   const fileRef = useRef(null);
   const noPic = items.filter((it) => !it.img && !it.e && !String(it.text || '').trim()).length;
@@ -512,9 +511,10 @@ function DeckForm({ initial, onClose }) {
 
   // fill cards with the best photo match, one at a time (the server spaces out the requests)
   const autoFill = async () => {
+    // every card that isn't a real photo yet (3D pictures and empty cards); real photos are kept
     const isPhoto = (it) => it.img && it.img.startsWith('/img/');
-    const todo = items.filter((it) => it.n.trim() && !String(it.text || '').trim() && (replaceAll ? !isPhoto(it) : !it.img && !it.e));
-    if (!todo.length) { setError(replaceAll ? 'Every card already has a photo.' : 'Every card already has a picture. Tick "Replace the 3D pictures too" to swap them for photos.'); return; }
+    const todo = items.filter((it) => it.n.trim() && !String(it.text || '').trim() && !isPhoto(it));
+    if (!todo.length) { setError('Every card already has a real photo. Use Find photo on a card to swap one.'); return; }
     stopRef.current = false;
     setError('');
     const misses = [];
@@ -609,11 +609,10 @@ function DeckForm({ initial, onClose }) {
         )}
         {bulk === 'auto' && (
           <div className="ed-panel">
-            <div className="tiny">Searches Wikipedia and Wikimedia Commons for each answer and uses the best match, about 2 seconds a card. Swap any you don't like with Find photo.</div>
+            <div className="tiny">Gives every card a real photo from Wikipedia and Wikimedia Commons, about 2 seconds a card. Cards that already have a real photo keep it. Not happy? Swap a card with Find photo, or Cancel to keep the deck as it was.</div>
             <label>Word to add to every search <span className="tiny">(optional: "dog" for dog breeds, "bird" so Turkey isn't the country)</span>
               <input className="field" maxLength={30} value={hint} onChange={(e) => setHint(e.target.value)} placeholder="dog" />
             </label>
-            <label className="ed-check"><input type="checkbox" checked={replaceAll} onChange={(e) => setReplaceAll(e.target.checked)} /> Replace the 3D pictures too</label>
             <div className="row" style={{ gap: 8 }}>
               {uploading ? <button className="btn red small" onClick={() => { stopRef.current = true; }}>Stop</button>
                 : <button className="btn primary small" onClick={autoFill}>Start</button>}
