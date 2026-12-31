@@ -20,6 +20,7 @@ const { MILLIONAIRE } = require('./data/trivia-millionaire');
 const { HUDDLE } = require('./data/huddle');
 const { DECKS } = require('./data/faceoff');
 const { EXTRA } = require('./data/faceoff-extra');
+const { withArtist } = require('./data/song-artists');
 const { DECADES, TOPICS } = require('./data/categories');
 
 const FILE = process.env.HOTSEAT_DATA_FILE || path.join(__dirname, 'data', 'local-db.json');
@@ -32,7 +33,7 @@ const builtinTrivia = () => [
   ...MILLIONAIRE.map((q) => ({ d: q.d, t: q.t, q: q.q, a: q.a, f: null, source: 'MillionaireDB' })),
 ];
 const builtinHuddle = () => HUDDLE.map((h) => ({ d: h.d, t: h.t, prompt: h.prompt, answers: h.answers, secs: h.secs || null }));
-const builtinDecks = () => DECKS.map((d) => ({ name: d.name, kind: d.kind || 'picture', icon: d.icon || null, items: d.items }));
+const builtinDecks = () => DECKS.map((d) => ({ name: d.name, kind: d.kind || 'picture', icon: d.icon || null, items: d.items.map(withArtist) }));
 const UPLOAD_DIR = process.env.HOTSEAT_UPLOAD_DIR || path.join(path.dirname(FILE), 'uploads');
 
 let mode = 'builtin';
@@ -163,7 +164,7 @@ function planExtras(seeded) {
     const names = [dk, ...(x.also || [])];
     const deck = decks.find((d) => names.includes(keyOf(d.name)));
     const have = new Set((deck ? deck.items : []).map((i) => singular(i.n)));
-    const add = fresh.filter((c) => !have.has(singular(c.n))).map((c) => (c.text ? { ...c } : { ...c, hint: x.hint }));
+    const add = fresh.filter((c) => !have.has(singular(c.n))).map((c) => (c.text ? withArtist(c) : { ...c, hint: x.hint }));
     if (deck) {
       const room = add.slice(0, Math.max(0, 150 - deck.items.length));
       if (room.length) plan.changed.push({ deck, items: [...deck.items, ...room] });
@@ -279,7 +280,22 @@ async function initPostgres() {
     decks = (await pool.query('SELECT * FROM decks ORDER BY id')).rows.map(rowDeck);
     console.log(`[db] added ${extra.count} more Face-Off cards (${extra.created.length} new decks)`);
   }
+  const artists = planArtists(seeded);
+  if (artists) {
+    for (const { deck, items } of artists) {
+      await pool.query('UPDATE decks SET items=$1, updated_at=NOW() WHERE id=$2', [JSON.stringify(items), Number(deck.id)]);
+      deck.items = items;
+      console.log(`[db] added artists to the "${deck.name}" deck`);
+    }
+    await pool.query("INSERT INTO seeds (kind, key) VALUES ('fix', 'song-artists') ON CONFLICT DO NOTHING");
+  }
   mode = 'postgres';
+}
+
+// One-time: put the artist on song clues that were saved without one.
+function planArtists(seeded) {
+  if (seeded.has('fix:song-artists')) return null;
+  return decks.map((deck) => ({ deck, items: deck.items.map(withArtist) })).filter(({ deck, items }) => items.some((it, i) => it !== deck.items[i]));
 }
 
 // ─── JSON file ───────────────────────────────────────────────────────────────
@@ -316,6 +332,11 @@ function initFile() {
   for (const { deck, items } of extra.changed) deck.items = items;
   for (const d of extra.created) decks.push({ id: String(fileState.nextId++), ...d, enabled: true });
   for (const [kind, key] of extra.keys) fileState.seeds.push(`${kind}:${key}`);
+  const artists = planArtists(new Set(fileState.seeds));
+  if (artists) {
+    for (const { deck, items } of artists) deck.items = items;
+    fileState.seeds.push('fix:song-artists');
+  }
   writeFile();
   mode = 'file';
 }
