@@ -37,6 +37,12 @@ const game = new Game(broadcast);
 // ─── sockets ──────────────────────────────────────────────────────────────────
 const ROLES = new Set(['host', 'display', 'player']);
 
+const editorData = () => ({
+  ...store.info(),
+  stock: [photos.pexelsOn() && 'Pexels', photos.pixabayOn() && 'Pixabay'].filter(Boolean),
+  trivia: store.triviaAll(), huddle: store.huddleAll(), decks: store.decksAll(),
+});
+
 io.on('connection', (socket) => {
   socket.on('hello', ({ role, pid } = {}) => {
     const prevPid = socket.data.pid;
@@ -120,7 +126,7 @@ io.on('connection', (socket) => {
   });
   socket.on('editor:get', () => {
     socket.join('editors');
-    socket.emit('editor:data', { ...store.info(), stock: [photos.pexelsOn() && 'Pexels', photos.pixabayOn() && 'Pixabay'].filter(Boolean), trivia: store.triviaAll(), huddle: store.huddleAll(), decks: store.decksAll() });
+    socket.emit('editor:data', editorData());
   });
   editorAction('editor:saveTrivia', async (q) => {
     const item = await store.saveTrivia(q);
@@ -198,9 +204,12 @@ app.use(express.static(clientBuild));
 app.get('/{*path}', (req, res) => res.sendFile(path.join(clientBuild, 'index.html')));
 
 const PORT = process.env.PORT || 5000;
-store.init().finally(() => {
+const startAutophotos = () => autophotos.run((item) => io.to('editors').emit('editor:deck', { item })).catch((e) => console.error('[autophotos]', e.message));
+// the database can turn up after the game has started: refresh open editors then
+const onLateDatabase = () => { io.to('editors').emit('editor:data', editorData()); startAutophotos(); };
+store.init(onLateDatabase).finally(() => {
   server.listen(PORT, () => {
     console.log(`Hot Seat server running on http://localhost:${PORT}`);
-    autophotos.run((item) => io.to('editors').emit('editor:deck', { item })).catch((e) => console.error('[autophotos]', e.message));
+    if (!store.info().problem) startAutophotos();
   });
 });

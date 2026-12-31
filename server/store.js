@@ -188,7 +188,9 @@ const rowDeck = (r) => ({ id: String(r.id), name: r.name, kind: r.kind, icon: r.
 async function initPostgres() {
   const { Pool } = require('pg');
   const ssl = process.env.PGSSL === 'disable' ? false : { rejectUnauthorized: false };
-  pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl, max: 4 });
+  pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl, max: 4, connectionTimeoutMillis: 8000 });
+  // a dropped idle connection must not take the game down; the next query reconnects
+  pool.on('error', (e) => console.error('[db] connection dropped:', e.message));
   await pool.query(`CREATE TABLE IF NOT EXISTS trivia (
     id SERIAL PRIMARY KEY, decade TEXT NOT NULL, topic TEXT NOT NULL, question TEXT NOT NULL,
     answers JSONB NOT NULL, fact TEXT, source TEXT, enabled BOOLEAN NOT NULL DEFAULT TRUE,
@@ -343,19 +345,45 @@ function initFile() {
 }
 
 // ─── public API ──────────────────────────────────────────────────────────────
-async function init() {
+const RETRY_MS = Number(process.env.HOTSEAT_DB_RETRY_MS) || 3000;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function connect() {
+  try {
+    await initPostgres();
+    problem = null;
+    const off = [...trivia, ...huddle, ...decks].filter((x) => !x.enabled).length;
+    console.log(`[db] Postgres ready: ${trivia.length} questions, ${huddle.length} huddle lists, ${decks.length} Face-Off decks (${off} turned off)`);
+    return null;
+  } catch (e) {
+    const old = pool;
+    pool = null;
+    mode = 'builtin';
+    if (old) old.end().catch(() => {});
+    return e;
+  }
+}
+
+// If the database is slow to wake up, wait for it: falling back to the built-in lists would
+// bring back everything that was turned off. If it still isn't there, start anyway and keep trying.
+async function init(onLate) {
   if (process.env.DATABASE_URL) {
-    try {
-      await initPostgres();
-      console.log(`[db] Postgres ready: ${trivia.length} questions, ${huddle.length} huddle lists, ${decks.length} Face-Off decks`);
-      return;
-    } catch (e) {
-      problem = `Couldn't reach the database (${e.message}). Using the built-in questions; edits won't be saved.`;
-      console.error('[db]', problem);
-      pool = null;
-      loadBuiltin();
-      return;
+    let err;
+    const giveUp = Date.now() + RETRY_MS * 8;
+    while (Date.now() < giveUp) {
+      err = await connect();
+      if (!err) return;
+      console.error(`[db] not ready (${err.message}), trying again`);
+      await wait(RETRY_MS);
     }
+    problem = `Can't reach the database yet (${err.message}). Using the built-in questions for now and still trying. Don't edit until this message is gone.`;
+    console.error('[db]', problem);
+    loadBuiltin();
+    (async () => {
+      while (await connect()) { loadBuiltin(); await wait(RETRY_MS * 5); }
+      if (onLate) onLate();
+    })();
+    return;
   }
   try {
     initFile();
