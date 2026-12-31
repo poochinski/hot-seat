@@ -491,7 +491,44 @@ function DeckForm({ initial, onClose }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(null);
+  const [picking, setPicking] = useState(null); // item key being given a photo
+  const [hint, setHint] = useState('');
+  const [bulk, setBulk] = useState(null); // 'answers' | 'auto' panel
+  const [answersText, setAnswersText] = useState('');
+  const [replaceAll, setReplaceAll] = useState(false);
+  const stopRef = useRef(false);
   const fileRef = useRef(null);
+  const noPic = items.filter((it) => !it.img && !it.e && !String(it.text || '').trim()).length;
+
+  const addAnswers = () => {
+    const names = answersText.split('\n').map((x) => x.trim()).filter(Boolean);
+    const have = new Set(items.map((it) => it.n.trim().toLowerCase()));
+    setItems((xs) => [...xs, ...names.filter((n) => !have.has(n.toLowerCase())).map((n) => withKey({ n }))]);
+    setAnswersText('');
+    setBulk('auto');
+  };
+
+  // fill cards with the best photo match, one at a time (the server spaces out the requests)
+  const autoFill = async () => {
+    const isPhoto = (it) => it.img && it.img.startsWith('/img/');
+    const todo = items.filter((it) => it.n.trim() && !String(it.text || '').trim() && (replaceAll ? !isPhoto(it) : !it.img && !it.e));
+    if (!todo.length) { setError(replaceAll ? 'Every card already has a photo.' : 'Every card already has a picture. Tick "Replace the 3D pictures too" to swap them for photos.'); return; }
+    stopRef.current = false;
+    setError('');
+    const misses = [];
+    for (let i = 0; i < todo.length; i++) {
+      if (stopRef.current) break;
+      setUploading(`Finding photo ${i + 1} of ${todo.length}: ${todo[i].n}…`);
+      const res = await emitAck('editor:photoBest', { q: todo[i].n, hint });
+      if (res.ok) setItem(todo[i].key, { img: res.url, credit: res.credit, e: null });
+      else {
+        misses.push(todo[i].n);
+        if (/too many requests/i.test(res.error)) { setError(res.error); break; }
+      }
+    }
+    setUploading(null);
+    if (misses.length && !stopRef.current) setError((e) => e || `No photo found for: ${misses.join(', ')}. Use Find photo on those cards.`);
+  };
 
   const setItem = (key, patch) => setItems((xs) => xs.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   const removeItem = (key) => setItems((xs) => xs.filter((x) => x.key !== key));
@@ -530,7 +567,7 @@ function DeckForm({ initial, onClose }) {
     setError('');
     const payload = {
       id: initial.id, name, enabled, icon,
-      items: items.map(({ n, img, text, e, aliasText }) => ({ n, img, text, e, alias: aliasText.split(',').map((a) => a.trim()).filter(Boolean) })),
+      items: items.map(({ n, img, text, e, aliasText, credit }) => ({ n, img, text, e, credit, alias: aliasText.split(',').map((a) => a.trim()).filter(Boolean) })),
     };
     const res = await emitAck('editor:saveDeck', payload);
     setSaving(false);
@@ -553,12 +590,35 @@ function DeckForm({ initial, onClose }) {
           <label className="ed-check" style={{ alignSelf: 'end', minHeight: 48 }}><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> In the game</label>
         </div>
         <div className="ed-add-row">
-          <button className="btn primary small" disabled={!!uploading} onClick={() => fileRef.current?.click()}>+ Add pictures</button>
-          <button className="btn small" onClick={() => setItems((xs) => [...xs, withKey({ n: '', text: '' })])}>+ Add a text clue</button>
+          <button className="btn primary small" disabled={!!uploading} onClick={() => setBulk(bulk === 'auto' ? null : 'auto')}>📷 Find photos for all</button>
+          <button className="btn small" disabled={!!uploading} onClick={() => setBulk(bulk === 'answers' ? null : 'answers')}>+ Paste answers</button>
+          <button className="btn small" disabled={!!uploading} onClick={() => fileRef.current?.click()}>+ Upload pictures</button>
+          <button className="btn small" onClick={() => setItems((xs) => [...xs, withKey({ n: '', text: '' })])}>+ Text clue</button>
           <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
           <span className="tiny">{uploading || `${items.length} items. Tap a picture to make it the deck's icon.`}</span>
         </div>
-        <div className="tiny">Pick several photos at once; each becomes a card named after its file, so rename them below. Text clues show on the TV as written, like "The ______ in the Rye".</div>
+        {bulk === 'answers' && (
+          <div className="ed-panel">
+            <label>Answers, one per line
+              <textarea className="field" rows={6} value={answersText} onChange={(e) => setAnswersText(e.target.value)} placeholder={'Golden Retriever\nPoodle\nBeagle'} />
+            </label>
+            <div className="row" style={{ gap: 8 }}><button className="btn primary small" disabled={!answersText.trim()} onClick={addAnswers}>Add these cards</button><span className="tiny">Then find photos for them.</span></div>
+          </div>
+        )}
+        {bulk === 'auto' && (
+          <div className="ed-panel">
+            <div className="tiny">Searches Wikipedia and Wikimedia Commons for each answer and uses the best match, about 2 seconds a card. Swap any you don't like with Find photo.</div>
+            <label>Word to add to every search <span className="tiny">(optional: "dog" for dog breeds, "bird" so Turkey isn't the country)</span>
+              <input className="field" maxLength={30} value={hint} onChange={(e) => setHint(e.target.value)} placeholder="dog" />
+            </label>
+            <label className="ed-check"><input type="checkbox" checked={replaceAll} onChange={(e) => setReplaceAll(e.target.checked)} /> Replace the 3D pictures too</label>
+            <div className="row" style={{ gap: 8 }}>
+              {uploading ? <button className="btn red small" onClick={() => { stopRef.current = true; }}>Stop</button>
+                : <button className="btn primary small" onClick={autoFill}>Start</button>}
+            </div>
+          </div>
+        )}
+        <div className="tiny">Text clues show on the TV as written, like "The ______ in the Rye". Uploaded pictures are named after their file, so rename them below.{noPic ? ` ${noPic} card${noPic === 1 ? ' has' : 's have'} no picture yet and won't be saved without one.` : ''}</div>
         <div className="ed-items">
           {items.map((it) => (
             <div key={it.key} className="ed-item">
@@ -567,11 +627,14 @@ function DeckForm({ initial, onClose }) {
                   <button className={`ed-pic-btn ${icon && icon === it.img ? 'icon' : ''}`} onClick={() => it.img && setIcon(it.img)} title="Use as the deck icon">
                     <FoPicture fo={it} size={84} round={false} />
                   </button>
-                ) : (
+                ) : it.text != null ? (
                   <textarea className="field ed-clue" rows={3} maxLength={200} value={it.text || ''} onChange={(e) => setItem(it.key, { text: e.target.value })} placeholder="The ______ in the Rye" />
+                ) : (
+                  <div className="ed-nopic">No picture yet</div>
                 )}
+                <button className="ed-replace as-btn" onClick={() => setPicking(it.key)}>Find photo</button>
                 <label className="ed-replace">
-                  {it.img ? 'Replace' : 'Use a picture'}
+                  Upload
                   <input type="file" accept="image/*" hidden onChange={(e) => { replacePicture(it.key, e.target.files[0]); e.target.value = ''; }} />
                 </label>
               </div>
@@ -586,6 +649,59 @@ function DeckForm({ initial, onClose }) {
         {error && <div className="ed-error" role="alert">{error}</div>}
         <FormButtons isNew={isNew} saving={saving || !!uploading} onSave={save} onDelete={remove} onClose={onClose} what="deck" />
       </div>
+      {picking != null && (
+        <PhotoPicker
+          initial={(items.find((x) => x.key === picking) || {}).n || ''}
+          hint={hint}
+          onClose={() => setPicking(null)}
+          onPick={(url, credit) => { setItem(picking, { img: url, credit, e: null, text: null }); setPicking(null); }}
+        />
+      )}
     </Sheet>
+  );
+}
+
+function PhotoPicker({ initial, hint, onPick, onClose }) {
+  const [q, setQ] = useState(initial);
+  const [results, setResults] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const search = async (text = q) => {
+    if (!text.trim()) return;
+    setBusy('Searching…');
+    setError('');
+    const res = await emitAck('editor:photoSearch', { q: text, hint });
+    setBusy('');
+    if (res.ok) setResults(res.results); else { setError(res.error); setResults([]); }
+  };
+  useEffect(() => { search(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = async (r) => {
+    setBusy('Saving that photo…');
+    setError('');
+    const res = await emitAck('editor:photoImport', { thumb: r.thumb });
+    setBusy('');
+    if (res.ok) onPick(res.url, r.credit); else setError(res.error);
+  };
+  return (
+    <div className="ed-sheet-wrap top" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="ed-sheet wide" role="dialog" aria-modal="true" aria-label="Find a photo">
+        <div className="ed-sheet-head"><strong className="pc">Find a photo</strong><button className="btn small ghost" onClick={onClose} aria-label="Close">✕</button></div>
+        <form className="ed-filters" onSubmit={(e) => { e.preventDefault(); search(); }}>
+          <input className="field ed-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="What should it show?" autoFocus />
+          <button className="btn primary" type="submit" disabled={!!busy}>Search</button>
+        </form>
+        <div className="tiny" style={{ margin: '8px 0' }}>{busy || `From Wikipedia and Wikimedia Commons (free to reuse)${hint ? `, searching with "${hint}" too` : ''}. Tap one to use it. Not right? Try other words.`}</div>
+        {error && <div className="ed-error" role="alert">{error}</div>}
+        <div className="ed-photos">
+          {(results || []).map((r) => (
+            <button key={r.thumb} className="ed-photo" onClick={() => !busy && pick(r)} title={r.title}>
+              <img src={r.thumb} alt={r.title} loading="lazy" />
+              <span>{r.source}</span>
+            </button>
+          ))}
+          {results && !results.length && !error && <div className="muted">No photos found. Try different words.</div>}
+        </div>
+      </div>
+    </div>
   );
 }

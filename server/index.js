@@ -4,6 +4,7 @@ const path = require('path');
 const { Server } = require('socket.io');
 const { Game } = require('./game');
 const store = require('./store');
+const photos = require('./photos');
 
 const app = express();
 const server = http.createServer(app);
@@ -111,8 +112,9 @@ io.on('connection', (socket) => {
     try {
       reply({ ok: true, ...(await fn(payload || {})) });
     } catch (e) {
-      if (!(e instanceof store.InputError)) console.error(`[editor] ${event}:`, e.message);
-      reply({ ok: false, error: e instanceof store.InputError ? e.message : 'Something went wrong saving that. Try again.' });
+      const userFacing = e instanceof store.InputError || e instanceof photos.PhotoError;
+      if (!userFacing) console.error(`[editor] ${event}:`, e.message);
+      reply({ ok: false, error: userFacing ? e.message : 'Something went wrong. Try again.' });
     }
   });
   socket.on('editor:get', () => {
@@ -148,6 +150,19 @@ io.on('connection', (socket) => {
     return {};
   });
   editorAction('editor:uploadImage', async ({ mime, data }) => ({ url: await store.saveImage(mime, data) }));
+  // photo search (runs from this server, one Wikimedia request a second)
+  editorAction('editor:photoSearch', async ({ q, hint }) => ({ results: await photos.searchPhotos(q, hint) }));
+  editorAction('editor:photoImport', async ({ thumb }) => {
+    const pic = await photos.fetchPhoto(thumb);
+    return { url: await store.saveImage(pic.mime, pic.data) };
+  });
+  // "find photos for all": best match for one answer, saved in one step
+  editorAction('editor:photoBest', async ({ q, hint }) => {
+    const [best] = await photos.searchPhotos(q, hint, { quick: true });
+    if (!best) throw new photos.PhotoError(`No photo found for "${q}".`);
+    const pic = await photos.fetchPhoto(best.thumb);
+    return { url: await store.saveImage(pic.mime, pic.data), credit: best.credit };
+  });
 
   socket.on('disconnect', () => {
     if (socket.data.role === 'player' && socket.data.pid) {

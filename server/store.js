@@ -107,8 +107,10 @@ function cleanDeck(input) {
     seen.add(keyOf(n));
     const alias = [...new Set((Array.isArray(raw.alias) ? raw.alias : []).map((x) => clip(x, 80)).filter(Boolean))].slice(0, 12);
     const item = { n };
+    const credit = img && img.startsWith('/img/') ? clip(raw.credit, 160) : '';
     if (img) item.img = img; else if (text) item.text = String(raw.text).replace(/\r/g, '').slice(0, 200).trim(); else item.e = e;
     if (alias.length) item.alias = alias;
+    if (credit) item.credit = credit;
     items.push(item);
   }
   if (items.length < 4) throw new InputError('A deck needs at least 4 pictures or clues.');
@@ -373,9 +375,9 @@ async function removeDeck(id) {
 
 // ─── uploaded pictures ───────────────────────────────────────────────────────
 const MIMES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
-async function saveImage(mime, base64) {
+async function saveImage(mime, base64OrBuffer) {
   if (!MIMES[mime]) throw new InputError('Use a JPG, PNG or WebP picture.');
-  const data = Buffer.from(String(base64 || ''), 'base64');
+  const data = Buffer.isBuffer(base64OrBuffer) ? base64OrBuffer : Buffer.from(String(base64OrBuffer || ''), 'base64');
   if (data.length < 100) throw new InputError("That picture didn't come through. Try again.");
   if (data.length > 3 * 1024 * 1024) throw new InputError('That picture is too big (3 MB max).');
   if (mode === 'postgres') {
