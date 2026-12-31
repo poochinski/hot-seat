@@ -678,7 +678,7 @@ function PhotoPicker({ initial, hint, onPick, onClose }) {
   const pick = async (r) => {
     setBusy('Saving that photo…');
     setError('');
-    const res = await emitAck('editor:photoImport', { thumb: r.thumb });
+    const res = await emitAck('editor:photoImport', { id: r.id, thumb: r.thumb });
     setBusy('');
     if (res.ok) onPick(res.url, r.credit); else setError(res.error);
   };

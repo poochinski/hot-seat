@@ -14,8 +14,32 @@ const UA = 'HotSeatFamilyGame/1.0 (https://github.com/poochinski/hot-seat; famil
 const GAP_MS = Number(process.env.HOTSEAT_PHOTO_GAP_MS || 1100);
 const THUMB = 500;
 
-// pictures may only be imported from these hosts (plus test overrides)
-const IMPORT_HOSTS = new Set(['upload.wikimedia.org', 'api.openverse.org', ...(process.env.HOTSEAT_PHOTO_HOSTS || '').split(',').filter(Boolean)]);
+const crypto = require('crypto');
+const TEST_HOSTS = (process.env.HOTSEAT_PHOTO_HOSTS || '').split(',').filter(Boolean); // tests only (allows http://localhost)
+// photo sites a link may point at directly (anything the search itself returned is trusted too)
+const TRUSTED = [/(^|\.)wikimedia\.org$/, /(^|\.)wikipedia\.org$/, /(^|\.)openverse\.org$/, /(^|\.)openverse\.engineering$/, /(^|\.)staticflickr\.com$/];
+const trustedHost = (h) => TEST_HOSTS.includes(h) || TRUSTED.some((re) => re.test(h));
+const privateHost = (h) => !TEST_HOSTS.includes(h) && (/^(localhost|0\.0\.0\.0|\[?::1\]?)$/i.test(h) || /^(127|10)\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || h.endsWith('.internal') || h.endsWith('.local'));
+
+// "//host/x.jpg" and "http://" links → https (tests may keep http for localhost)
+function normalize(raw) {
+  let s = String(raw || '').trim();
+  if (s.startsWith('//')) s = (TEST_HOSTS.includes(s.slice(2).split(/[/:]/)[0]) ? 'http:' : 'https:') + s;
+  let u;
+  try { u = new URL(s); } catch { return null; }
+  if (u.protocol === 'http:' && !TEST_HOSTS.includes(u.hostname)) u.protocol = 'https:';
+  if (!['https:', 'http:'].includes(u.protocol)) return null;
+  return u;
+}
+
+// every result the search hands out gets an id; tapping it imports exactly that photo
+const issued = new Map();
+function issue(r) {
+  const id = crypto.randomBytes(8).toString('hex');
+  issued.set(id, r.thumb);
+  if (issued.size > 5000) issued.delete(issued.keys().next().value);
+  return { ...r, id };
+}
 
 class PhotoError extends Error {}
 
@@ -35,7 +59,13 @@ function queued(fn) {
 
 async function getJson(url) {
   return queued(async () => {
-    const res = await fetch(url, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
+    let res;
+    try {
+      res = await fetch(url, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
+    } catch (e) {
+      console.warn('[photos] search request failed:', e.message);
+      throw new PhotoError("Couldn't reach the photo sites. Try again in a minute.");
+    }
     if (res.status === 429) throw new PhotoError('Wikimedia says too many requests right now. Wait a minute and try again.');
     if (!res.ok) throw new PhotoError(`The photo search failed (${res.status}).`);
     return res.json();
@@ -97,7 +127,14 @@ async function searchPhotos(query, hint = '', { quick = false } = {}) {
   if (cache.has(key)) return cache.get(key);
   const results = [];
   const errors = [];
-  const add = (list) => { for (const r of list) if (!results.some((x) => x.thumb === r.thumb)) results.push(r); };
+  const add = (list) => {
+    for (const r of list) {
+      const u = normalize(r.thumb);
+      if (!u) continue;
+      const thumb = u.toString();
+      if (!results.some((x) => x.thumb === thumb)) results.push({ ...r, thumb });
+    }
+  };
   if (h) { try { add(await wikipediaLead(`${q} (${h})`)); } catch (e) { errors.push(e); } }
   if (!results.length) { try { add(await wikipediaLead(q)); } catch (e) { errors.push(e); } }
   if (!(quick && results.length)) { try { add(await commonsSearch(h ? `${q} ${h}` : q)); } catch (e) { errors.push(e); } }
@@ -105,29 +142,39 @@ async function searchPhotos(query, hint = '', { quick = false } = {}) {
     try { add(await openverseSearch(h ? `${q} ${h}` : q)); } catch (e) { errors.push(e); }
   }
   if (!results.length && errors.length) throw errors[0] instanceof PhotoError ? errors[0] : new PhotoError("Couldn't reach the photo sites. Try again in a minute.");
-  const out = results.slice(0, 12);
+  const out = results.slice(0, 12).map(issue);
   if (cache.size > 500) cache.clear();
   cache.set(key, out);
   return out;
 }
 
 // Download a chosen photo (server side) and hand back the bytes for the database.
-async function fetchPhoto(url) {
-  let u;
-  try { u = new URL(url); } catch { throw new PhotoError('That photo link is broken.'); }
-  if (!['https:', 'http:'].includes(u.protocol) || !IMPORT_HOSTS.has(u.hostname) || (u.protocol === 'http:' && !process.env.HOTSEAT_PHOTO_HOSTS)) {
-    throw new PhotoError('Photos can only come from the photo search.');
+// `ref` is the id of a search result (preferred) or a direct link to a trusted photo site.
+async function fetchPhoto(ref) {
+  const fromSearch = issued.get(String(ref || ''));
+  const u = normalize(fromSearch || ref);
+  if (!u || privateHost(u.hostname) || (!fromSearch && !trustedHost(u.hostname))) {
+    console.warn('[photos] refused', String(ref).slice(0, 200));
+    throw new PhotoError('That photo link expired. Search again and tap the photo.');
   }
   return queued(async () => {
-    const res = await fetch(u, { headers: { 'User-Agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(15000) });
+    let res;
+    try {
+      res = await fetch(u, { headers: { 'User-Agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(15000) });
+    } catch (e) {
+      console.warn('[photos] download failed:', e.message, u.toString().slice(0, 200));
+      throw new PhotoError("Couldn't download that photo. Try another one.");
+    }
     if (res.status === 429) throw new PhotoError('Wikimedia says too many requests right now. Wait a minute and try again.');
-    if (!res.ok) throw new PhotoError(`Couldn't download that photo (${res.status}).`);
-    const finalHost = new URL(res.url).hostname;
-    if (!IMPORT_HOSTS.has(finalHost) && !finalHost.endsWith('.staticflickr.com')) throw new PhotoError('That photo moved somewhere unexpected.');
-    const mime = (res.headers.get('content-type') || '').split(';')[0].trim();
-    if (!/^image\/(jpeg|png|webp)$/.test(mime)) throw new PhotoError('That file is not a JPG, PNG or WebP picture.');
+    if (!res.ok) {
+      console.warn('[photos] download failed', res.status, u.toString().slice(0, 200));
+      throw new PhotoError(`Couldn't download that photo (${res.status}). Try another one.`);
+    }
+    if (privateHost(new URL(res.url).hostname)) throw new PhotoError('That photo moved somewhere unexpected.');
+    const mime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!/^image\/(jpeg|png|webp)$/.test(mime)) throw new PhotoError('That file is not a JPG, PNG or WebP picture. Try another one.');
     const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > 3 * 1024 * 1024) throw new PhotoError('That photo is too big.');
+    if (buf.length > 3 * 1024 * 1024) throw new PhotoError('That photo is too big. Try another one.');
     return { mime, data: buf };
   });
 }

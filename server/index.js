@@ -152,15 +152,15 @@ io.on('connection', (socket) => {
   editorAction('editor:uploadImage', async ({ mime, data }) => ({ url: await store.saveImage(mime, data) }));
   // photo search (runs from this server, one Wikimedia request a second)
   editorAction('editor:photoSearch', async ({ q, hint }) => ({ results: await photos.searchPhotos(q, hint) }));
-  editorAction('editor:photoImport', async ({ thumb }) => {
-    const pic = await photos.fetchPhoto(thumb);
+  editorAction('editor:photoImport', async ({ id, thumb }) => {
+    const pic = await photos.fetchPhoto(id || thumb);
     return { url: await store.saveImage(pic.mime, pic.data) };
   });
   // "find photos for all": best match for one answer, saved in one step
   editorAction('editor:photoBest', async ({ q, hint }) => {
     const [best] = await photos.searchPhotos(q, hint, { quick: true });
     if (!best) throw new photos.PhotoError(`No photo found for "${q}".`);
-    const pic = await photos.fetchPhoto(best.thumb);
+    const pic = await photos.fetchPhoto(best.id);
     return { url: await store.saveImage(pic.mime, pic.data), credit: best.credit };
   });
 
