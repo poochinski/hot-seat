@@ -6,14 +6,14 @@ const { keyOf, findAnswer } = require('./match');
 const GAME_LABEL = { trivia: 'Spin Trivia', faceoff: 'Face-Off', huddle: 'Team Huddle', ovy: 'Old vs Young' };
 const CROWN_GAMES = new Set(['trivia', 'faceoff']);
 
-// The night's rounds. Each round runs on a clock (settings.roundMins); when time is up,
-// the turn in progress finishes and the round ends. The final round gets added here later.
+// The night's rounds. A round either runs on a clock (`clock` names the minutes setting; when
+// time is up, the turn in progress finishes) or for a number of turns (`count` names the setting).
 // (Old vs Young is switched off for now; its code is kept for a later round.)
 const ROUND_PLAN = [
   {
-    name: 'King of the Hill', games: ['trivia'],
+    name: 'King of the Hill', games: ['trivia'], clock: 'roundMins',
     rules: [
-      'Spin Trivia buzzer duels',
+      'Head-to-head Spin Trivia: first to buzz answers out loud',
       'Win and you stay on the throne',
       "Lose and you go to the back of your team's line",
       'Two wins in a row and everyone else votes in silence',
@@ -21,11 +21,21 @@ const ROUND_PLAN = [
     ],
   },
   {
-    name: 'Face-Off & Team Huddle', games: ['faceoff', 'huddle'],
+    name: 'Team Huddle', games: ['huddle'], count: 'huddleLists', unit: 'list',
     rules: [
-      'The reels pick Face-Off or Team Huddle',
-      'Face-Off: name the pictures before your clock runs out. The crown is on the line',
-      'Team Huddle: your whole team names as many as you can, 25 points each',
+      'The reels pick a decade and a topic',
+      'Your whole team names as many as you can before time runs out',
+      'Talk it over and type your answers on any phone',
+      '25 points for every right answer',
+    ],
+  },
+  {
+    name: 'Face-Off', games: ['faceoff'], count: 'faceoffs', unit: 'Face-Off',
+    rules: [
+      'One on one. The challenger picks the picture deck',
+      'Name the picture and the clock switches to the other player',
+      'Hit zero and you lose',
+      '200 points a win, and the crown is on the line',
     ],
   },
 ];
@@ -45,8 +55,10 @@ const FO_READY_MS = 3500;
 const PASS_MS = 3000;
 const BUZZ_WINDOW_MS = 300;
 
+const BETWEEN_TURNS = ['reveal', 'result', 'huddleReveal'];
+
 const DEFAULTS = {
-  roundMins: 20, voteAt: 2, legendAt: 5,
+  roundMins: 18, huddleLists: 5, faceoffs: 6, voteAt: 2, legendAt: 5,
   buzzSecs: 10, answerSecs: 15, stealSecs: 12, rescueSecs: 20,
   voteSecs: 25, huddleSecs: 90, faceoffSecs: 25, deckPickSecs: 15,
   buzzMode: 'auto', // 'auto' = buzzers open after a reading pause, 'host' = the host opens them
@@ -112,6 +124,8 @@ class Game {
     this.round = 0;
     this.turn = 0;
     this.roundEndsAt = null;
+    this.roundTarget = null; // how many turns this round has, when it runs on a count
+    this.roundDone = 0;
     this.bag = [];
     this.king = null;
     this.cur = null;
@@ -233,7 +247,7 @@ class Game {
   updateSettings(s) {
     if (!s || typeof s !== 'object') return;
     const allowed = {
-      roundMins: [3, 40], voteAt: [0, 4], legendAt: [3, 8],
+      roundMins: [3, 40], huddleLists: [1, 15], faceoffs: [1, 20], voteAt: [0, 4], legendAt: [3, 8],
       huddleSecs: [30, 180], faceoffSecs: [20, 90], answerSecs: [5, 30], rescueSecs: [10, 40],
     };
     Object.entries(allowed).forEach(([k, [lo, hi]]) => {
@@ -278,12 +292,14 @@ class Game {
     this.setPhase('lobby');
   }
 
-  // The host starts the round from its title card; the round clock starts now.
+  // The host starts the round from its title card; a round clock starts now.
   startRound() {
     if (this.phase !== 'roundIntro') return;
     this.turn = 0;
     this.bag = this.buildBag();
-    this.roundEndsAt = Date.now() + dur(this.settings.roundMins * 60000);
+    this.roundDone = 0;
+    this.roundTarget = this.plan.count ? this.settings[this.plan.count] : null;
+    this.roundEndsAt = this.plan.clock ? Date.now() + dur(this.settings[this.plan.clock] * 60000) : null;
     this.nextTurn();
   }
 
@@ -299,23 +315,38 @@ class Game {
   endRound() {
     this.clearAll();
     this.roundEndsAt = null;
+    this.roundTarget = null;
     if (this.round >= ROUND_PLAN.length) return this.finale();
     this.setPhase('standings');
   }
 
   // Host tool: the round ends once the current turn is done.
   endRoundSoon() {
-    if (!this.roundEndsAt) return;
-    this.roundEndsAt = Date.now();
-    if (['reveal', 'result', 'huddleReveal'].includes(this.phase)) return;
+    if (!this.roundEndsAt && !this.roundTarget) return;
+    const between = BETWEEN_TURNS.includes(this.phase);
+    if (this.roundEndsAt) this.roundEndsAt = Date.now();
+    else this.roundTarget = Math.max(1, this.roundDone + (between ? 0 : 1));
+    if (between) return;
     if (['spin', 'ready', 'vote', 'deck'].includes(this.phase)) this.endRound();
   }
 
-  nextTurn() {
+  roundOver() {
+    if (this.roundTarget) return this.roundDone >= this.roundTarget;
+    return !!this.roundEndsAt && Date.now() >= this.roundEndsAt;
+  }
+
+  // The round is over but the host wants one more turn before moving on.
+  oneMore() {
+    if (this.practice || !BETWEEN_TURNS.includes(this.phase) || !this.roundOver()) return;
+    if (this.roundTarget) this.roundTarget = this.roundDone + 1;
+    this.nextTurn(true);
+  }
+
+  nextTurn(force = false) {
     this.clearAll();
     this.result = null;
     if (this.practice && this.turn > 0) return this.endPractice();
-    if (this.turn > 0 && this.roundEndsAt && Date.now() >= this.roundEndsAt) return this.endRound();
+    if (this.turn > 0 && !force && this.roundOver()) return this.endRound();
     this.turn += 1;
     if (!this.bag.length) this.bag = this.buildBag();
     const game = this.bag.shift();
@@ -330,11 +361,8 @@ class Game {
     this.cur.b = b;
     this.cur.kingAtStart = this.king ? { ...this.king } : null;
 
-    if (game === 'faceoff') {
-      this.cur.decade = pick(DECADES);
-      this.cur.topic = pick(TOPICS);
-      return this.startSpin();
-    }
+    // Face-Off has nothing to spin for: the challenger picks from three decks
+    if (game === 'faceoff') return this.startDeckPick();
     if (this.king && this.settings.voteAt > 0 && this.king.streak >= this.settings.voteAt) return this.startVote();
     const combo = pick(this.availableCombos());
     this.useQuestion(combo.decade, combo.topic);
@@ -490,7 +518,6 @@ class Game {
     const g = this.cur.game;
     if (g === 'trivia' || g === 'huddle') return this.setPhase('ready');
     if (g === 'ovy') return this.setPhase('ovy', dur(OVY_INTRO_MS), () => this.setPhase('ready'));
-    if (g === 'faceoff') return this.startDeckPick();
   }
 
   // The host has seen the question (or huddle prompt) on the iPad and puts it on the TV.
@@ -728,6 +755,7 @@ class Game {
       });
     }
     this.result = res;
+    this.roundDone += 1; // skipped turns don't count
     this.history.push({ round: this.round, turn: this.turn, game: c.game, headline: res.headline });
     this.setPhase(phase);
   }
@@ -761,8 +789,12 @@ class Game {
   // ─── Face-Off ───────────────────────────────────────────────────────────────
   startDeckPick() {
     const decks = bank.activeDecks();
-    const recent = this.usedDecks.slice(-3);
-    let ids = decks.map((d) => d.id).filter((id) => !recent.includes(id));
+    // a deck only comes back once nearly all of them have been played
+    let ids = decks.map((d) => d.id).filter((id) => !this.usedDecks.includes(id));
+    if (ids.length < 3) {
+      this.usedDecks = this.usedDecks.slice(-3);
+      ids = decks.map((d) => d.id).filter((id) => !this.usedDecks.includes(id));
+    }
     if (ids.length < 3) ids = decks.map((d) => d.id);
     this.cur.deckChoices = shuffle(ids).slice(0, 3);
     this.cur.picker = this.cur.b;
@@ -1045,6 +1077,12 @@ class Game {
       roundCount: ROUND_PLAN.length, roundEndsAt: this.roundEndsAt,
       roundName: this.plan?.name || null, roundRules: this.plan?.rules || [],
       nextRoundName: ROUND_PLAN[this.round]?.name || null,
+      // rounds that run on a count: which turn this is, out of how many
+      roundCounter: this.plan?.count ? {
+        unit: this.plan.unit, target: this.roundTarget || this.settings[this.plan.count],
+        num: this.roundTarget ? Math.max(1, this.roundDone + (BETWEEN_TURNS.includes(this.phase) && this.result?.kind !== 'skip' ? 0 : 1)) : null,
+        done: this.roundDone,
+      } : null,
       serverNow: now, deadline: this.deadline,
       settings: { ...this.settings },
       teams,

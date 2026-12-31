@@ -25,7 +25,7 @@ host.on('view', async (v) => {
   if ((v.phase === 'answer' || v.phase === 'steal') && v.deadline && v.serverNow >= v.deadline) host.emit('host:timeUp'); // host calls time
   if (!configured && v.phase === 'lobby' && process.env.QUICK) {
     configured = true;
-    host.emit('host:settings', { roundMins: 5, faceoffSecs: 20, huddleSecs: 30 });
+    host.emit('host:settings', { roundMins: 5, huddleLists: 2, faceoffs: 3, faceoffSecs: 20, huddleSecs: 30 });
   }
   const key = v.phase + ':' + (v.cur?.id || '') + ':' + v.round + ':' + v.turn;
   if (acted.has(key)) return;

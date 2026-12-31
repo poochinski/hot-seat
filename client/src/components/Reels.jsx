@@ -8,13 +8,14 @@ const DURS = [2.0, 2.6, 3.2];
 const REPS = 7;
 export const SPIN_ANIM_MS = 3350;
 
-// Three slot-machine reels: GAME | DECADE | TOPIC. They spin whenever spin.id changes.
-export default function Reels({ spin, animate = true, onStart, onDone, w = 220, h = 110 }) {
+// Slot-machine reels: GAME | DECADE | TOPIC. They spin whenever spin.id changes.
+// Each round plays one game, so in a match the GAME reel is hidden.
+export default function Reels({ spin, animate = true, onStart, onDone, w = 220, h = 110, hideGame = false }) {
   const defs = useMemo(() => [
     { label: 'GAME', fs: Math.round(h * 0.36), items: GAME_ITEMS.map((x) => x[1]), idx: GAME_ITEMS.findIndex((x) => x[0] === spin.game) },
     { label: 'DECADE', fs: Math.round(h * 0.65), items: DECADES, idx: DECADES.indexOf(spin.decade) },
     { label: 'TOPIC', fs: Math.round(h * 0.36), items: TOPICS.map((t) => TOPIC_LABEL[t] || t.toUpperCase()), idx: TOPICS.indexOf(spin.topic) },
-  ], [spin.game, spin.decade, spin.topic, h]);
+  ].slice(hideGame ? 1 : 0), [spin.game, spin.decade, spin.topic, h, hideGame]);
 
   const target = defs.map((d) => Math.max(0, d.idx));
   const [st, setSt] = useState(() => ({ pos: target, copy: [1, 1, 1], anim: false, spinning: false }));

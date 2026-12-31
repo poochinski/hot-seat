@@ -40,11 +40,11 @@ For development, run `npm run dev:server` and `npm run dev:client` (Vite on port
 
 - **Two teams**, 4–10 players each. Each team has a lineup. The player at the front is on deck.
 - **The King** holds the throne. Every challenger comes from the other team. Win and you stay; lose and you go to the back of your line.
-- **Rounds run on a clock** (20 minutes by default; 15 or 25 in the lobby settings). When time is up, the turn in progress finishes and the round ends. Each round opens with a title card on the TV, and the clock starts when the host taps **Start round**.
-  - **Round 1, King of the Hill:** Spin Trivia only.
-  - **Round 2, Face-Off & Team Huddle:** the reels pick one or the other each turn (never more than two of the same in a row).
-  - **Final round:** still to be decided. For now the game ends after Round 2.
-- **The slot machine** picks each turn: GAME · DECADE · TOPIC.
+- **Three rounds.** Each opens with a title card on the TV and starts when the host taps **Start round**. At the end of any round the host can play one more turn before moving on.
+  - **Round 1, King of the Hill:** head-to-head Spin Trivia on a clock (18 minutes by default; 15 or 20 in the lobby). When time is up, the turn in progress finishes.
+  - **Round 2, Team Huddle:** 5 lists (4 or 6 in the lobby). The reels pick the decade and topic.
+  - **Final round, Face-Off:** 6 matches (8 or 10 in the lobby). No spin: the challenger picks one of three decks. The crown carries over from Round 1. Skipped turns don't count.
+- **The slot machine** picks the DECADE and TOPIC in rounds 1 and 2.
 - **Spin Trivia:** buzzer duel on the two hot-seat phones. Whoever buzzes first says the answer out loud and the host taps it on the iPad (phones don't show answer buttons). The answer clock is for pressure; if it runs out, the host taps what they said or **Out of time**. Wrong answer = −50 and the other player gets a steal. If both miss or nobody buzzes, each team gets 20 seconds to talk and lock one answer (+50 each if right).
 - **Face-Off:** picture naming with a chess clock (25 s each by default). The host taps ✓ or PASS on the iPad. First clock to zero loses. If every picture gets used first, whoever has more time left wins. Moves the crown.
 - **Team Huddle:** both teams talk and type a shared "name as many as you can" list. +25 per correct answer. The host can count close answers the game didn't match.

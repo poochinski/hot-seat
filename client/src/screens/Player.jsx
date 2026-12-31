@@ -120,7 +120,7 @@ function Body({ view, me, team, now }) {
   if (p === 'roundIntro') {
     return (
       <>
-        <Big sub="Watch the TV. The host starts the round in a moment.">ROUND {view.round}: {(view.roundName || '').toUpperCase()}</Big>
+        <Big sub="Watch the TV. The host starts the round in a moment.">{view.round === view.roundCount ? 'FINAL ROUND' : `ROUND ${view.round}`}: {(view.roundName || '').toUpperCase()}</Big>
         <div className="card">
           {view.roundRules.map((r, i) => <div key={i} style={{ fontSize: 16, lineHeight: 1.45 }}>{i + 1}. {r}</div>)}
         </div>

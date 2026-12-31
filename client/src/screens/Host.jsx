@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useGame, useTicker, send } from '../socket';
 import { Crown, fmt, FoPicture, DeckIcon } from '../components/ui';
-import { timeLeft } from './Display';
+import { timeLeft, roundOver, roundTitle, roundLength } from './Display';
 
 const PHASE_LABEL = {
   lobby: 'Lobby', roundIntro: 'Round title card', vote: 'Silent team vote', spin: 'Spinning the reels', ovy: 'Old vs Young intro', read: 'Reading the question',
@@ -22,7 +22,7 @@ export default function Host() {
           <div className="pc" style={{ fontSize: 30 }}>HOT SEAT · HOST</div>
           <span className="pill dark" style={{ fontSize: 14 }}>{PHASE_LABEL[view.phase] || view.phase}{secs !== null ? ` · ${secs}s` : ''}</span>
           {view.practice && <span className="pill gold" style={{ fontSize: 12, padding: '4px 10px' }}>Practice · scores don't count</span>}
-          {view.round > 0 && <span className="tiny">Round {view.round} · {view.roundName}{timeLeft(view, now) ? ` · ${timeLeft(view, now).toLowerCase()}` : ''}</span>}
+          {view.round > 0 && <span className="tiny">Round {view.round} · {view.roundName}{timeLeft(view, now) ? ` · ${view.roundCounter ? `${view.roundCounter.num} of ${Math.max(view.roundCounter.num, view.roundCounter.target)}` : timeLeft(view, now).toLowerCase()}` : ''}</span>}
         </div>
         <div className="row">
           {!connected && <span className="pill quiet" style={{ fontSize: 13 }}>Reconnecting…</span>}
@@ -116,13 +116,15 @@ function Lobby({ view }) {
 
       <div className="card" style={{ flex: '1 1 320px', display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="pc" style={{ fontSize: 26 }}>GAME SETTINGS</div>
-        {setting('roundMins', 'Round length', [[15, '15 min'], [20, '20 min'], [25, '25 min']])}
+        {setting('roundMins', 'Round 1: Spin Trivia', [[15, '15 min'], [18, '18 min'], [20, '20 min']])}
+        {setting('huddleLists', 'Round 2: Team Huddle', [[4, '4 lists'], [5, '5 lists'], [6, '6 lists']])}
+        {setting('faceoffs', 'Final: Face-Offs', [[6, '6'], [8, '8'], [10, '10']])}
         {setting('voteAt', 'Silent vote opens at', [[2, '2 wins'], [3, '3 wins'], [0, 'Off']])}
         {setting('legendAt', 'Legend at', [[4, '4'], [5, '5'], [6, '6']])}
         {setting('buzzMode', 'Buzzers open', [['auto', 'After a pause'], ['host', 'When I tap']])}
         {setting('faceoffSecs', 'Face-Off clock', [[25, '25s'], [30, '30s'], [45, '45s'], [60, '60s']])}
         {setting('huddleSecs', 'Team Huddle time', [[60, '60s'], [90, '90s'], [120, '120s']])}
-        <div className="tiny">Round 1: King of the Hill (Spin Trivia). Round 2: Face-Off &amp; Team Huddle. About {s.roundMins} minutes each; when time is up, the turn in progress finishes. The final round is still to come.</div>
+        <div className="tiny">Round 1: Spin Trivia, about {s.roundMins} minutes. Round 2: Team Huddle, {s.huddleLists} lists. Final round: Face-Off, {s.faceoffs} matches. You can add one more at the end of any round.</div>
         <button className="btn primary big" disabled={!canStart} onClick={() => send('host:start')}>START THE GAME</button>
         {!canStart && <div className="tiny">Each team needs at least one player.</div>}
       </div>
@@ -191,6 +193,7 @@ function Matchup({ view }) {
 function Main({ view, now }) {
   const c = view.cur;
   const p = view.phase;
+  const over = !view.practice && roundOver(view, now);
   const next = (label, cls = 'primary') => <button className={`btn big ${cls}`} onClick={() => send('host:next')}>{label}</button>;
 
   if (p === 'roundIntro') {
@@ -199,13 +202,13 @@ function Main({ view, now }) {
         <div className="tiny">Round {view.round} title card is on the TV</div>
         <div className="pc" style={{ fontSize: 34 }}>{(view.roundName || '').toUpperCase()}</div>
         <ol style={{ margin: 0, paddingLeft: 22, lineHeight: 1.5 }}>{view.roundRules.map((r, i) => <li key={i}>{r}</li>)}</ol>
-        <div className="muted">Give everyone a second to read it. The {view.settings.roundMins}-minute clock starts when you tap start.</div>
-        {next(`START ROUND ${view.round} ▶`)}
+        <div className="muted">Give everyone a second to read it. This round: {roundLength(view)}{view.roundCounter ? '.' : '. The clock starts when you tap start.'}</div>
+        {next(`START ${roundTitle(view.round, view)} ▶`)}
       </div>
     );
   }
   if (p === 'standings') {
-    return <div className="card">{<StandingsInfo view={view} />}{next(`ROUND ${view.round + 1}: ${(view.nextRoundName || '').toUpperCase()} ▶`)}</div>;
+    return <div className="card">{<StandingsInfo view={view} />}{next(`${roundTitle(view.round + 1, view)}: ${(view.nextRoundName || '').toUpperCase()} ▶`)}</div>;
   }
   if (p === 'finale') {
     return (
@@ -284,7 +287,8 @@ function Main({ view, now }) {
           <div className="pc" style={{ fontSize: 30 }}>{view.result.headline}</div>
           <div className="muted">{view.result.sub}</div>
           <div className="row">{view.result.lines.map((l, i) => <span key={i} className="pill dark" style={{ fontSize: 13 }}>{l.pts > 0 ? '+' : ''}{l.pts} {view.teams.find((t) => t.id === l.team)?.name} · {l.label}</span>)}</div>
-          {next(view.practice ? 'DONE, BACK TO THE LOBBY ▶' : view.roundEndsAt && now >= view.roundEndsAt ? (view.round >= view.roundCount ? 'SEE THE FINAL RESULTS ▶' : 'END OF ROUND ▶') : 'NEXT TURN ▶')}
+          {next(view.practice ? 'DONE, BACK TO THE LOBBY ▶' : over ? (view.round >= view.roundCount ? 'SEE THE FINAL RESULTS ▶' : 'END OF ROUND ▶') : 'NEXT TURN ▶')}
+          {over && <button className="btn" onClick={() => send('host:oneMore')}>{view.roundCounter ? `Play one more ${view.roundCounter.unit} first` : 'Play one more turn first'}</button>}
         </>
       )}
     </div>
@@ -422,7 +426,7 @@ function Tools({ view }) {
         {[-100, -50, 50, 100].map((d) => <button key={d} className="btn small" onClick={() => send('host:adjust', { team, delta: d })}>{d > 0 ? '+' : ''}{d}</button>)}
       </div>
       <div className="tiny">Score fixes and the −50 blurt penalty go to the selected team.</div>
-      <button className="btn small" disabled={!view.roundEndsAt} onClick={() => { if (window.confirm('End this round after the current turn?')) send('host:endRound'); }}>End the round after this turn</button>
+      <button className="btn small" disabled={!view.roundEndsAt && !view.roundCounter?.num} onClick={() => { if (window.confirm('End this round after the current turn?')) send('host:endRound'); }}>End the round after this turn</button>
       <button className="btn small" onClick={() => { if (window.confirm('End the game now and show the final scores?')) send('host:endGame'); }}>End game now</button>
       <button className="btn small red" onClick={() => { if (window.confirm('Go back to the lobby? Scores reset, players stay.')) send('host:lobby'); }}>Back to lobby</button>
     </div>

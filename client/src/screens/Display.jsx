@@ -2,15 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { useGame, useTicker } from '../socket';
 
+import { Stage, TeamPanel, LowerThird, TimerRing, Crown, Logo, Chip, fmt, teamTint, FoPicture, DeckIcon } from '../components/ui';
+import Reels from '../components/Reels';
+import { unlockAudio, play, spinTicks, chime } from '../sound';
+
+// "12:40 LEFT" for a round on a clock, "LIST 2 OF 5" for a round on a count
 export function timeLeft(view, now) {
+  const r = view.roundCounter;
+  if (r) {
+    if (!r.num || ['roundIntro', 'standings', 'finale'].includes(view.phase)) return null;
+    return `${r.unit.toUpperCase()} ${r.num} OF ${Math.max(r.num, r.target)}`;
+  }
   if (!view.roundEndsAt) return null;
   const ms = view.roundEndsAt - now;
   if (ms <= 0) return 'LAST TURN';
   return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')} LEFT`;
 }
-import { Stage, TeamPanel, LowerThird, TimerRing, Crown, Logo, Chip, fmt, teamTint, FoPicture, DeckIcon } from '../components/ui';
-import Reels from '../components/Reels';
-import { unlockAudio, play, spinTicks, chime } from '../sound';
+export const roundOver = (view, now) => (view.roundCounter ? !!view.roundCounter.num && view.roundCounter.done >= view.roundCounter.target : !!view.roundEndsAt && now >= view.roundEndsAt);
+export const roundTitle = (n, view) => (n === view.roundCount ? 'FINAL ROUND' : `ROUND ${n}`);
+export const roundLength = (view) => (view.roundCounter ? `${view.roundCounter.target} ${view.roundCounter.unit}${view.roundCounter.target === 1 ? '' : 's'}` : `About ${view.settings.roundMins} minutes`);
 
 const DUEL_PHASES = ['read', 'buzz', 'answer', 'steal', 'rescue', 'reveal'];
 
@@ -70,7 +80,7 @@ export function Screen({ view, now }) {
   const p = view.phase;
   const g = view.cur?.game;
   if (p === 'lobby') return <Lobby view={view} />;
-  if (p === 'roundIntro') return <Arena view={view} lower={`ROUND ${view.round}  ·  ${(view.roundName || '').toUpperCase()}`}><RoundIntro view={view} /></Arena>;
+  if (p === 'roundIntro') return <Arena view={view} lower={`${roundTitle(view.round, view)}  ·  ${(view.roundName || '').toUpperCase()}`}><RoundIntro view={view} /></Arena>;
   if (p === 'finale') return <Finale view={view} />;
   if (p === 'faceoff' || (p === 'foReady')) return <FaceOff view={view} now={now} />;
   if (DUEL_PHASES.includes(p) && (g === 'trivia' || g === 'ovy')) return <Duel view={view} now={now} />;
@@ -102,8 +112,8 @@ function RoundPill({ view }) {
   const now = useTicker(1000);
   const left = view.phase === 'roundIntro' ? null : timeLeft(view, now);
   return (
-    <div className="pill dark" style={{ color: left === 'LAST TURN' ? 'var(--gold)' : undefined }}>
-      ROUND {view.round} · {(view.roundName || '').toUpperCase()}{left ? ` · ${left}` : ''}{view.mult > 1 ? ' · DOUBLE POINTS' : ''}
+    <div className="pill dark" style={{ color: left === 'LAST TURN' || (view.roundCounter?.num && view.roundCounter.num >= view.roundCounter.target) ? 'var(--gold)' : undefined }}>
+      {roundTitle(view.round, view)}{view.roundCounter && left ? '' : ` · ${(view.roundName || '').toUpperCase()}`}{left ? ` · ${left}` : ''}{view.mult > 1 ? ' · DOUBLE POINTS' : ''}
     </div>
   );
 }
@@ -111,7 +121,7 @@ function RoundPill({ view }) {
 function RoundIntro({ view }) {
   return (
     <>
-      <div className="pill gold" style={{ fontSize: 20 }}>ROUND {view.round}</div>
+      <div className="pill gold" style={{ fontSize: 20 }}>{roundTitle(view.round, view)}</div>
       <div className="pc pop" style={{ fontSize: 74, lineHeight: 1, textAlign: 'center', textShadow: '0 0 30px rgba(122,77,255,.6)' }}>{(view.roundName || '').toUpperCase()}</div>
       <div className="glass" style={{ padding: '16px 26px', display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 680 }}>
         {view.roundRules.map((r, i) => (
@@ -120,7 +130,7 @@ function RoundIntro({ view }) {
           </div>
         ))}
       </div>
-      <div className="pill dark" style={{ fontSize: 17 }}>ABOUT {view.settings.roundMins} MINUTES · STARTS WHEN THE HOST IS READY</div>
+      <div className="pill dark" style={{ fontSize: 17 }}>{roundLength(view).toUpperCase()} · STARTS WHEN THE HOST IS READY</div>
     </>
   );
 }
@@ -255,7 +265,7 @@ function SpinCenter({ view, onLanded }) {
     <>
       <div style={{ position: 'relative' }}>
         <div aria-hidden="true" style={{ position: 'absolute', left: -26, right: -26, top: 142, height: 76, borderRadius: 14, background: 'linear-gradient(90deg,rgba(61,225,255,0),rgba(61,225,255,.35) 18%,rgba(47,107,255,.4) 50%,rgba(255,62,200,.35) 82%,rgba(255,62,200,0))', filter: 'blur(10px)' }} />
-        {c.spin && <Reels spin={c.spin} animate onDone={onLanded} />}
+        {c.spin && <Reels spin={c.spin} animate onDone={onLanded} hideGame w={260} />}
       </div>
       {v?.weights ? (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -279,7 +289,7 @@ function ReadyCenter({ view }) {
     <>
       <div style={{ position: 'relative' }}>
         <div aria-hidden="true" style={{ position: 'absolute', left: -26, right: -26, top: 142, height: 76, borderRadius: 14, background: 'linear-gradient(90deg,rgba(61,225,255,0),rgba(61,225,255,.35) 18%,rgba(47,107,255,.4) 50%,rgba(255,62,200,.35) 82%,rgba(255,62,200,0))', filter: 'blur(10px)' }} />
-        {c.spin && <Reels spin={c.spin} animate={false} />}
+        {c.spin && <Reels spin={c.spin} animate={false} hideGame w={260} />}
       </div>
       {huddle ? (
         <div className="pc" style={{ fontSize: 34 }}>BOTH TEAMS, HUDDLE UP!</div>
@@ -631,7 +641,7 @@ function Standings({ view }) {
         ))}
       </div>
       {view.legends.length > 0 && <div style={{ fontSize: 20, color: 'var(--gold)' }}>Legends so far: {view.legends.map((l) => l.name).join(', ')}</div>}
-      {view.nextRoundName && <div className="pill gold" style={{ fontSize: 20 }}>NEXT · ROUND {view.round + 1} · {view.nextRoundName.toUpperCase()}</div>}
+      {view.nextRoundName && <div className="pill gold" style={{ fontSize: 20 }}>NEXT · {roundTitle(view.round + 1, view)} · {view.nextRoundName.toUpperCase()}</div>}
     </>
   );
 }

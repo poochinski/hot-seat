@@ -109,6 +109,7 @@ io.on('connection', (socket) => {
   asHost('host:adjust', ({ team, delta }) => game.adjust(team, delta));
   asHost('host:practice', ({ game: g } = {}) => game.startPractice(g));
   asHost('host:endRound', () => game.endRoundSoon());
+  asHost('host:oneMore', () => game.oneMore());
   asHost('host:endGame', () => game.finale());
   asHost('host:lobby', () => game.backToLobby());
 

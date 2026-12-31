@@ -108,11 +108,52 @@ g.roundEndsAt = Date.now() - 1;
 g.nextTurn();
 snap('standings', 'End of round 1: standings');
 g.nextRound();
-snap('round2-intro', 'Round 2 title card: Face-Off & Team Huddle');
+snap('round2-intro', 'Round 2 title card: Team Huddle');
 g.startRound();
+
+// ─── Team Huddle ────────────────────────────────────────────────────────────
+function huddle(prompt, adds, nameSuffix, title) {
+  g.clearAll();
+  g.bag = ['huddle'];
+  g.nextTurn();
+  g.roundDone = nameSuffix === '' ? 1 : 3;
+  const h = HUDDLE.find((x) => x.prompt === prompt);
+  g.cur.huddle = { prompt: h.prompt, answers: h.answers, secs: h.secs || 90, lists: { A: [], B: [] } };
+  g.cur.decade = h.d; g.cur.topic = h.t; g.cur.spin.decade = h.d; g.cur.spin.topic = h.t;
+  g.afterSpin();
+  if (nameSuffix === '') snap('huddle-ready', 'Team Huddle: waits until the host starts it');
+  g.showQuestion();
+  adds.forEach(([who, text]) => g.huddleAdd(id(who), text));
+  if (nameSuffix === '') snap('huddle', 'Team Huddle: both teams talk and type');
+  g.endHuddle();
+  if (nameSuffix === '') snap('huddleReview', 'Team Huddle: pens down while the host checks');
+  g.huddleReveal();
+  snap('huddleReveal' + nameSuffix, title);
+}
+huddle("Name the Beatles' studio albums", [
+  ['Grandpa John', 'Abbey Road'], ['Mia', 'Help'], ['Dad', 'Revolver'], ['Grandpa John', 'Rubber Soul'], ['Uncle Rob', 'White Album'], ['Dad', 'Let It Be'], ['Cousin Ty', 'Yellow Submarine'],
+  ['Nana', 'Sgt Pepper'], ['Nana', 'Abbey Road'], ['Aunt Sue', 'Let it be'], ['Alexandra', 'Magical Mystery Tour'], ['Jake', 'Hey Jude'],
+], '', 'Team Huddle reveal: who got what');
+huddle('Name all 32 NFL teams (team names are fine)', [
+  ['Dad', 'Seahawks'], ['Dad', 'Chiefs'], ['Mia', 'Eagles'], ['Uncle Rob', 'Cowboys'], ['Cousin Ty', '49ers'], ['Grandpa John', 'Packers'], ['Dad', 'Bears'], ['Mia', 'Bills'], ['Cousin Ty', 'Raiders'], ['Uncle Rob', 'Broncos'], ['Dad', 'Steelers'], ['Mia', 'Patriots'],
+  ['Alexandra', 'Seahawks'], ['Jake', 'Chiefs'], ['Aunt Sue', 'Giants'], ['Nana', 'Jets'], ['Lily', 'Dolphins'], ['Alexandra', 'Rams'], ['Jake', 'Chargers'], ['Aunt Sue', 'Vikings'], ['Nana', 'Lions'], ['Jake', 'Ravens'],
+], '-big', 'Team Huddle reveal: a big board (32 answers)');
+huddle('Alaska and Hawaii became states in 1959. Name the 50 states!', [
+  ...['Oregon', 'Washington', 'Idaho', 'Nevada', 'Texas', 'Florida', 'Maine', 'North Carolina', 'Ohio', 'Utah', 'Alaska', 'Iowa'].map((x) => ['Dad', x]),
+  ...['Oregon', 'Hawaii', 'New York', 'Georgia', 'Montana', 'West Virginia', 'Massachusetts', 'Kansas', 'Texas', 'Vermont'].map((x) => ['Nana', x]),
+], '-states', 'Team Huddle reveal: the biggest board (50 states)');
 
 // ─── Face-Off ───────────────────────────────────────────────────────────────
 g.clearAll();
+g.roundDone = 5;
+g.phase = 'huddleReveal';
+g.endRound();
+snap('standings2', 'End of round 2: the final round is next');
+g.nextRound();
+snap('round3-intro', 'Final round title card: Face-Off');
+g.startRound();
+g.clearAll();
+g.roundDone = 2;
 g.bag = ['faceoff'];
 g.turn = 1;
 g.nextTurn();
@@ -143,37 +184,6 @@ snap('faceoff-pass', 'Face-Off: a pass shows the answer');
 f.passUntil = null;
 g.foEnd(g.cur.b);
 snap('result-faceoff', 'Face-Off result: the winner keeps or takes the crown');
-
-// ─── Team Huddle ────────────────────────────────────────────────────────────
-function huddle(prompt, adds, nameSuffix, title) {
-  g.clearAll();
-  g.bag = ['huddle'];
-  g.nextTurn();
-  const h = HUDDLE.find((x) => x.prompt === prompt);
-  g.cur.huddle = { prompt: h.prompt, answers: h.answers, secs: h.secs || 90, lists: { A: [], B: [] } };
-  g.cur.decade = h.d; g.cur.topic = h.t; g.cur.spin.decade = h.d; g.cur.spin.topic = h.t;
-  g.afterSpin();
-  if (nameSuffix === '') snap('huddle-ready', 'Team Huddle: waits until the host starts it');
-  g.showQuestion();
-  adds.forEach(([who, text]) => g.huddleAdd(id(who), text));
-  if (nameSuffix === '') snap('huddle', 'Team Huddle: both teams talk and type');
-  g.endHuddle();
-  if (nameSuffix === '') snap('huddleReview', 'Team Huddle: pens down while the host checks');
-  g.huddleReveal();
-  snap('huddleReveal' + nameSuffix, title);
-}
-huddle("Name the Beatles' studio albums", [
-  ['Grandpa John', 'Abbey Road'], ['Mia', 'Help'], ['Dad', 'Revolver'], ['Grandpa John', 'Rubber Soul'], ['Uncle Rob', 'White Album'], ['Dad', 'Let It Be'], ['Cousin Ty', 'Yellow Submarine'],
-  ['Nana', 'Sgt Pepper'], ['Nana', 'Abbey Road'], ['Aunt Sue', 'Let it be'], ['Alexandra', 'Magical Mystery Tour'], ['Jake', 'Hey Jude'],
-], '', 'Team Huddle reveal: who got what');
-huddle('Name all 32 NFL teams (team names are fine)', [
-  ['Dad', 'Seahawks'], ['Dad', 'Chiefs'], ['Mia', 'Eagles'], ['Uncle Rob', 'Cowboys'], ['Cousin Ty', '49ers'], ['Grandpa John', 'Packers'], ['Dad', 'Bears'], ['Mia', 'Bills'], ['Cousin Ty', 'Raiders'], ['Uncle Rob', 'Broncos'], ['Dad', 'Steelers'], ['Mia', 'Patriots'],
-  ['Alexandra', 'Seahawks'], ['Jake', 'Chiefs'], ['Aunt Sue', 'Giants'], ['Nana', 'Jets'], ['Lily', 'Dolphins'], ['Alexandra', 'Rams'], ['Jake', 'Chargers'], ['Aunt Sue', 'Vikings'], ['Nana', 'Lions'], ['Jake', 'Ravens'],
-], '-big', 'Team Huddle reveal: a big board (32 answers)');
-huddle('Alaska and Hawaii became states in 1959. Name the 50 states!', [
-  ...['Oregon', 'Washington', 'Idaho', 'Nevada', 'Texas', 'Florida', 'Maine', 'North Carolina', 'Ohio', 'Utah', 'Alaska', 'Iowa'].map((x) => ['Dad', x]),
-  ...['Oregon', 'Hawaii', 'New York', 'Georgia', 'Montana', 'West Virginia', 'Massachusetts', 'Kansas', 'Texas', 'Vermont'].map((x) => ['Nana', x]),
-], '-states', 'Team Huddle reveal: the biggest board (50 states)');
 
 // ─── finale ──────────────────────────────────────────────────────────────────
 g.clearAll();

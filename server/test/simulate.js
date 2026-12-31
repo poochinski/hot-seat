@@ -67,12 +67,16 @@ async function playGame(gameNo) {
     if (v.phase !== lastPhase) {
       stats.phases[v.phase] = (stats.phases[v.phase] || 0) + 1;
       lastPhase = v.phase; lastView = v;
+      if (v.phase === 'deck') { stats.turns += 1; stats.games[`r${v.round}:${v.cur.game}`] = (stats.games[`r${v.round}:${v.cur.game}`] || 0) + 1; if (v.round !== 3) fail(`Face-Off in round ${v.round}`); }
+      if (v.phase === 'standings' && v.round === 2 && v.roundCounter.done !== 6) fail(`round 2 played ${v.roundCounter.done} lists, wanted 5 + 1 more`);
+      if (v.phase === 'finale' && v.roundCounter?.done !== 6) fail(`round 3 played ${v.roundCounter?.done} Face-Offs, wanted 6`);
       if (v.phase === 'spin') {
         stats.turns += 1;
         const key2 = `r${v.round}:${v.cur.game}`;
         stats.games[key2] = (stats.games[key2] || 0) + 1;
         if (v.round === 1 && v.cur.game !== 'trivia') fail(`round 1 dealt ${v.cur.game}`);
-        if (v.round === 2 && !['faceoff', 'huddle'].includes(v.cur.game)) fail(`round 2 dealt ${v.cur.game}`);
+        if (v.round === 2 && v.cur.game !== 'huddle') fail(`round 2 dealt ${v.cur.game}`);
+        if (v.round === 3) fail('round 3 should not spin');
       }
       if (v.result?.crown) stats.crowns[v.result.crown] = (stats.crowns[v.result.crown] || 0) + 1;
     }
@@ -95,6 +99,8 @@ async function playGame(gameNo) {
       if (v.phase !== 'standings' && !v.result) fail(`no result in ${v.phase}`);
       if (v.phase === 'reveal' && v.cur?.q?.correct === undefined) fail('host missing correct answer');
       await sleep(30);
+      // the host adds one extra list at the end of round 2
+      if (v.round === 2 && v.phase === 'huddleReveal' && v.roundCounter.done === 5 && v.roundCounter.target === 5) { host.emit('host:oneMore'); return; }
       host.emit('host:next');
     }
     if (v.phase === 'ready' && !acted.has(key)) {
