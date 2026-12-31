@@ -85,7 +85,7 @@ function Lobby({ view }) {
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div className="pc" style={{ fontSize: 26 }}>PLAYERS ({players.length})</div>
           <div className="row">
-            <button className="btn small" onClick={() => send('host:autoBalance')}>Auto-balance by age</button>
+            <button className="btn small" onClick={() => send('host:autoBalance')}>Shuffle teams</button>
           </div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
@@ -97,7 +97,7 @@ function Lobby({ view }) {
                   <div key={p.pid} className="row" style={{ justifyContent: 'space-between', gap: 6 }}>
                     <span className="row" style={{ gap: 8 }}>
                       <span className="dot" style={{ background: p.connected ? 'var(--green)' : '#666' }} />
-                      <b>{p.name}</b><span className="tiny">{p.birthYear || 'no year'}</span>
+                      <b>{p.name}</b>
                     </span>
                     <span className="row" style={{ gap: 6 }}>
                       <button className="btn small" onClick={() => send('host:moveTeam', { pid: p.pid, team: t.id === 'A' ? 'B' : 'A' })}>Switch</button>

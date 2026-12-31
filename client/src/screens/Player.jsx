@@ -69,12 +69,11 @@ function Countdown({ view, now }) {
 // ─── join ────────────────────────────────────────────────────────────────────
 function Join({ view }) {
   const [name, setName] = useState(() => localStorage.getItem('hotseat-name') || '');
-  const [year, setYear] = useState(() => localStorage.getItem('hotseat-year') || '');
   const join = (e) => {
     e.preventDefault();
     if (!name.trim()) return;
-    try { localStorage.setItem('hotseat-name', name.trim()); localStorage.setItem('hotseat-year', year); } catch { /* ignore */ }
-    send('player:join', { name: name.trim(), birthYear: year ? Number(year) : null });
+    try { localStorage.setItem('hotseat-name', name.trim()); } catch { /* ignore */ }
+    send('player:join', { name: name.trim() });
   };
   return (
     <Shell>
@@ -86,11 +85,6 @@ function Join({ view }) {
         <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <span className="label">Your name</span>
           <input className="field" value={name} maxLength={20} onChange={(e) => setName(e.target.value)} placeholder="Grandpa John" autoComplete="nickname" />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <span className="label">Year you were born</span>
-          <input className="field" value={year} inputMode="numeric" pattern="[0-9]*" maxLength={4} onChange={(e) => setYear(e.target.value.replace(/\D/g, ''))} placeholder="1975" />
-          <span className="tiny">Used for Old vs Young and for mixing ages across teams. Optional.</span>
         </label>
         <button className="btn primary big" type="submit" disabled={!name.trim()}>JOIN THE GAME</button>
       </form>

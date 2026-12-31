@@ -138,7 +138,7 @@ async function playGame(gameNo) {
       v.__role = 'player';
       checkInvariants(v);
       const me = v.me || {};
-      if (!me.joined && !seen.has('join')) { seen.add('join'); s.emit('player:join', { name, birthYear: year }); return; }
+      if (!me.joined && !seen.has('join')) { seen.add('join'); s.emit('player:join', { name }); return; }
       const k = (x) => x + ':' + v.phase + ':' + (v.cur?.id || '') + ':' + (me.armId || '');
       if (me.canBuzz && me.armId && !seen.has(k('buzz'))) {
         seen.add(k('buzz'));
