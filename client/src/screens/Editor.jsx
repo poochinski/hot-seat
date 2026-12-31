@@ -18,7 +18,7 @@ function upsert(list, { item, removed }) {
 
 function emitAck(event, payload) {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve({ ok: false, error: "The server didn't answer. Check the connection and try again." }), 8000);
+    const timer = setTimeout(() => resolve({ ok: false, error: "The server didn't answer. Check the connection and try again." }), event.startsWith('editor:photo') ? 40000 : 8000);
     socket.emit(event, payload, (res) => { clearTimeout(timer); resolve(res || { ok: false, error: 'No answer from the server.' }); });
   });
 }
@@ -458,6 +458,8 @@ function DecksTab({ data }) {
 }
 
 function DeckCard({ d, onEdit }) {
+  const waiting = d.items.filter((it) => it.find && !it.img).length;
+  const toCheck = d.items.filter((it) => it.auto).length;
   const [busy, setBusy] = useState(false);
   const flip = async () => {
     setBusy(true);
@@ -470,7 +472,9 @@ function DeckCard({ d, onEdit }) {
       <button className="ed-deck-main" onClick={onEdit}>
         <DeckIcon icon={d.icon} size={54} />
         <span className="ed-deck-name">{d.name}</span>
-        <span className="tiny">{d.items.length} {d.kind === 'text' ? 'clues' : 'pictures'}</span>
+        <span className="tiny">{d.items.length - waiting} {d.kind === 'text' ? 'clues' : 'pictures'}</span>
+        {waiting > 0 && <span className="ed-chip">{waiting} waiting for a photo</span>}
+        {toCheck > 0 && <span className="ed-chip new">{toCheck} new to check</span>}
       </button>
       <div className="ed-deck-side">
         <Toggle on={d.enabled} onChange={busy ? undefined : flip} label="In the game" />
@@ -483,7 +487,8 @@ function DeckCard({ d, onEdit }) {
 let itemKey = 0;
 const withKey = (it) => ({ ...it, key: ++itemKey, aliasText: (it.alias || []).join(', ') });
 
-function DeckForm({ initial, onClose }) {
+function DeckForm({ data, initial, onClose }) {
+  const live = data.decks.find((d) => String(d.id) === String(initial.id));
   const isNew = initial.id == null;
   const [name, setName] = useState(initial.name);
   const [enabled, setEnabled] = useState(initial.enabled !== false);
@@ -499,7 +504,18 @@ function DeckForm({ initial, onClose }) {
   const [answersText, setAnswersText] = useState('');
   const stopRef = useRef(false);
   const fileRef = useRef(null);
-  const noPic = items.filter((it) => !it.img && !it.e && !String(it.text || '').trim()).length;
+  const noPic = items.filter((it) => !it.img && !it.e && !it.find && !String(it.text || '').trim()).length;
+  const waiting = items.filter((it) => it.find && !it.img).length;
+  const toCheck = items.filter((it) => it.auto).length;
+
+  // photos the server finds while this deck is open drop straight into their cards
+  useEffect(() => {
+    if (!live) return;
+    setItems((xs) => xs.map((x) => {
+      const now = x.find && !x.img && live.items.find((it) => it.n === x.n && it.img);
+      return now ? { ...x, img: now.img, credit: now.credit, auto: now.auto, find: undefined } : x;
+    }));
+  }, [live]);
 
   const addAnswers = () => {
     const names = answersText.split('\n').map((x) => x.trim()).filter(Boolean);
@@ -521,8 +537,8 @@ function DeckForm({ initial, onClose }) {
     for (let i = 0; i < todo.length; i++) {
       if (stopRef.current) break;
       setUploading(`Finding photo ${i + 1} of ${todo.length}: ${todo[i].n}…`);
-      const res = await emitAck('editor:photoBest', { q: todo[i].n, hint });
-      if (res.ok) setItem(todo[i].key, { img: res.url, credit: res.credit, e: null });
+      const res = await emitAck('editor:photoBest', { q: todo[i].n, hint: hint || todo[i].hint });
+      if (res.ok) setItem(todo[i].key, { img: res.url, credit: res.credit, e: null, auto: false });
       else {
         misses.push(todo[i].n);
         if (/too many requests/i.test(res.error)) { setError(res.error); break; }
@@ -557,7 +573,7 @@ function DeckForm({ initial, onClose }) {
     try {
       const res = await emitAck('editor:uploadImage', await shrinkPicture(file));
       if (!res.ok) throw new Error(res.error);
-      setItem(key, { img: res.url, text: null, e: null });
+      setItem(key, { img: res.url, text: null, e: null, credit: null, auto: false });
     } catch (e) {
       setError(e.message);
     }
@@ -569,7 +585,7 @@ function DeckForm({ initial, onClose }) {
     setError('');
     const payload = {
       id: initial.id, name, enabled, icon,
-      items: items.map(({ n, img, text, e, aliasText, credit }) => ({ n, img, text, e, credit, alias: aliasText.split(',').map((a) => a.trim()).filter(Boolean) })),
+      items: items.map(({ n, img, text, e, aliasText, credit, find, hint: h }) => ({ n, img, text, e, credit, find, hint: h, alias: aliasText.split(',').map((a) => a.trim()).filter(Boolean) })),
     };
     const res = await emitAck('editor:saveDeck', payload);
     setSaving(false);
@@ -620,6 +636,8 @@ function DeckForm({ initial, onClose }) {
           </div>
         )}
         <div className="tiny">Text clues show on the TV as written, like "The ______ in the Rye". Uploaded pictures are named after their file, so rename them below.{noPic ? ` ${noPic} card${noPic === 1 ? ' has' : 's have'} no picture yet and won't be saved without one.` : ''}</div>
+        {waiting > 0 && <div className="ed-warn">{waiting} still waiting for a photo. They fill in by themselves over a few minutes and stay out of the game until then. If one stays empty, use Find photo.</div>}
+        {toCheck > 0 && <div className="ed-warn">{toCheck} picked automatically (marked NEW). Tap one to see it big, swap any that are wrong, then Save to clear the marks.</div>}
         <div className="ed-items">
           {items.map((it) => (
             <div key={it.key} className="ed-item">
@@ -627,11 +645,12 @@ function DeckForm({ initial, onClose }) {
                 {it.img || it.e ? (
                   <button className="ed-pic-btn" onClick={() => setViewing(it.key)} title="See it big">
                     <FoPicture fo={it} size={84} round={false} />
+                    {it.auto && <span className="ed-icon-tag">NEW</span>}
                   </button>
                 ) : it.text != null ? (
                   <textarea className="field ed-clue" rows={3} maxLength={200} value={it.text || ''} onChange={(e) => setItem(it.key, { text: e.target.value })} placeholder="The ______ in the Rye" />
                 ) : (
-                  <div className="ed-nopic">No picture yet</div>
+                  <div className="ed-nopic">{it.find ? 'Waiting for a photo' : 'No picture yet'}</div>
                 )}
                 <button className="ed-replace as-btn" onClick={() => setPicking(it.key)}>Find photo</button>
                 <label className="ed-replace">
@@ -640,7 +659,7 @@ function DeckForm({ initial, onClose }) {
                 </label>
               </div>
               <div className="ed-item-fields">
-                <input className="field" maxLength={80} value={it.n} onChange={(e) => setItem(it.key, { n: e.target.value })} placeholder="Answer" aria-label="Answer" />
+                <input className="field" maxLength={80} value={it.n} onChange={(e) => setItem(it.key, it.find ? { n: e.target.value, find: e.target.value } : { n: e.target.value })} placeholder="Answer" aria-label="Answer" />
                 <input className="field small" maxLength={300} value={it.aliasText} onChange={(e) => setItem(it.key, { aliasText: e.target.value })} placeholder="Also OK (comma-separated)" aria-label="Other accepted answers" />
               </div>
               <button className="btn small ghost ed-item-x" onClick={() => removeItem(it.key)} aria-label={`Remove ${it.n || 'item'}`}>✕</button>
@@ -674,7 +693,7 @@ function DeckForm({ initial, onClose }) {
           initial={(items.find((x) => x.key === picking) || {}).n || ''}
           hint={hint}
           onClose={() => setPicking(null)}
-          onPick={(url, credit) => { setItem(picking, { img: url, credit, e: null, text: null }); setPicking(null); }}
+          onPick={(url, credit) => { setItem(picking, { img: url, credit, e: null, text: null, auto: false }); setPicking(null); }}
         />
       )}
     </Sheet>

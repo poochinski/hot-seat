@@ -5,6 +5,7 @@ const { Server } = require('socket.io');
 const { Game } = require('./game');
 const store = require('./store');
 const photos = require('./photos');
+const autophotos = require('./autophotos');
 
 const app = express();
 const server = http.createServer(app);
@@ -151,13 +152,15 @@ io.on('connection', (socket) => {
   });
   editorAction('editor:uploadImage', async ({ mime, data }) => ({ url: await store.saveImage(mime, data) }));
   // photo search (runs from this server, one Wikimedia request a second)
-  editorAction('editor:photoSearch', async ({ q, hint }) => ({ results: await photos.searchPhotos(q, hint) }));
+  editorAction('editor:photoSearch', async ({ q, hint }) => (autophotos.editorIsSearching(), { results: await photos.searchPhotos(q, hint) }));
   editorAction('editor:photoImport', async ({ id, thumb }) => {
+    autophotos.editorIsSearching();
     const pic = await photos.fetchPhoto(id || thumb);
     return { url: await store.saveImage(pic.mime, pic.data) };
   });
   // "find photos for all": best match for one answer, saved in one step
   editorAction('editor:photoBest', async ({ q, hint }) => {
+    autophotos.editorIsSearching();
     const [best] = await photos.searchPhotos(q, hint, { quick: true });
     if (!best) throw new photos.PhotoError(`No photo found for "${q}".`);
     const pic = await photos.fetchPhoto(best.id);
@@ -196,5 +199,8 @@ app.get('/{*path}', (req, res) => res.sendFile(path.join(clientBuild, 'index.htm
 
 const PORT = process.env.PORT || 5000;
 store.init().finally(() => {
-  server.listen(PORT, () => console.log(`Hot Seat server running on http://localhost:${PORT}`));
+  server.listen(PORT, () => {
+    console.log(`Hot Seat server running on http://localhost:${PORT}`);
+    autophotos.run((item) => io.to('editors').emit('editor:deck', { item })).catch((e) => console.error('[autophotos]', e.message));
+  });
 });

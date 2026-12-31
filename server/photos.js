@@ -42,6 +42,12 @@ function issue(r) {
 }
 
 class PhotoError extends Error {}
+function tooMany(res) {
+  const e = new PhotoError('Wikimedia says too many requests right now. Wait a minute and try again.');
+  e.busy = true;
+  e.retryAfter = Number(res.headers.get('retry-after')) || 0; // seconds
+  return e;
+}
 
 // ─── one-at-a-time request queue ─────────────────────────────────────────────
 let chain = Promise.resolve();
@@ -66,7 +72,7 @@ async function getJson(url) {
       console.warn('[photos] search request failed:', e.message);
       throw new PhotoError("Couldn't reach the photo sites. Try again in a minute.");
     }
-    if (res.status === 429) throw new PhotoError('Wikimedia says too many requests right now. Wait a minute and try again.');
+    if (res.status === 429) throw tooMany(res);
     if (!res.ok) throw new PhotoError(`The photo search failed (${res.status}).`);
     return res.json();
   });
@@ -85,6 +91,24 @@ async function wikipediaLead(q) {
   const t = page?.thumbnail;
   if (!t?.source) return [];
   return [{ thumb: t.source, title: page.title, credit: `Wikipedia: ${page.title}`, source: 'Wikipedia', page: `https://en.wikipedia.org/wiki/${encodeURIComponent(page.title.replace(/ /g, '_'))}` }];
+}
+
+// Lead photos for up to 50 articles in one request: { asked title → photo result }.
+async function leadPhotos(titles) {
+  const d = await getJson(`${WIKI}?${qs({
+    action: 'query', format: 'json', formatversion: 2, redirects: 1, titles: titles.join('|'),
+    prop: 'pageimages', piprop: 'thumbnail|name', pithumbsize: THUMB, pilicense: 'free', pilimit: 50,
+  })}`);
+  const step = new Map([...(d?.query?.normalized || []), ...(d?.query?.redirects || [])].map((r) => [r.from, r.to]));
+  const pages = new Map((d?.query?.pages || []).map((p) => [p.title, p]));
+  const out = new Map();
+  for (const asked of titles) {
+    let t = asked;
+    for (let i = 0; i < 4 && step.has(t); i++) t = step.get(t);
+    const thumb = normalize(pages.get(t)?.thumbnail?.source)?.toString();
+    if (thumb) out.set(asked, issue({ thumb, title: t, credit: `Wikipedia: ${t}`, source: 'Wikipedia' }));
+  }
+  return out;
 }
 
 async function commonsSearch(q, limit = 10) {
@@ -143,6 +167,7 @@ async function searchPhotos(query, hint = '', { quick = false } = {}) {
   if (results.length < (quick ? 1 : 4)) {
     try { add(await openverseSearch(h ? `${q} ${h}` : q)); } catch (e) { errors.push(e); }
   }
+  if (!results.length && errors.some((e) => e.busy)) throw errors.find((e) => e.busy);
   if (!results.length && errors.length) throw errors[0] instanceof PhotoError ? errors[0] : new PhotoError("Couldn't reach the photo sites. Try again in a minute.");
   const out = results.slice(0, 12).map(issue);
   if (cache.size > 500) cache.clear();
@@ -167,7 +192,7 @@ async function fetchPhoto(ref) {
       console.warn('[photos] download failed:', e.message, u.toString().slice(0, 200));
       throw new PhotoError("Couldn't download that photo. Try another one.");
     }
-    if (res.status === 429) throw new PhotoError('Wikimedia says too many requests right now. Wait a minute and try again.');
+    if (res.status === 429) throw tooMany(res);
     if (!res.ok) {
       console.warn('[photos] download failed', res.status, u.toString().slice(0, 200));
       throw new PhotoError(`Couldn't download that photo (${res.status}). Try another one.`);
@@ -181,4 +206,4 @@ async function fetchPhoto(ref) {
   });
 }
 
-module.exports = { searchPhotos, fetchPhoto, PhotoError };
+module.exports = { searchPhotos, fetchPhoto, leadPhotos, PhotoError };

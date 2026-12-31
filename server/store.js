@@ -19,6 +19,7 @@ const { TRIVIA } = require('./data/trivia');
 const { MILLIONAIRE } = require('./data/trivia-millionaire');
 const { HUDDLE } = require('./data/huddle');
 const { DECKS } = require('./data/faceoff');
+const { EXTRA } = require('./data/faceoff-extra');
 const { DECADES, TOPICS } = require('./data/categories');
 
 const FILE = process.env.HOTSEAT_DATA_FILE || path.join(__dirname, 'data', 'local-db.json');
@@ -121,12 +122,16 @@ function cleanDeck(input) {
     const img = raw.img && IMG_RE.test(raw.img) ? String(raw.img) : null;
     const text = img ? null : clip(String(raw.text || '').replace(/\r/g, ''), 200) || null;
     const e = !img && !text ? clip(raw.e, 8) || null : null;
-    if (!img && !text && !e) continue;
+    // a card still waiting for the server to find its photo
+    const find = !img && !text && !e ? clip(raw.find, 80) : '';
+    if (!img && !text && !e && !find) continue;
     seen.add(keyOf(n));
     const alias = [...new Set((Array.isArray(raw.alias) ? raw.alias : []).map((x) => clip(x, 80)).filter(Boolean))].slice(0, 12);
     const item = { n };
     const credit = img && img.startsWith('/img/') ? clip(raw.credit, 160) : '';
-    if (img) item.img = img; else if (text) item.text = String(raw.text).replace(/\r/g, '').slice(0, 200).trim(); else item.e = e;
+    if (img) item.img = img; else if (text) item.text = String(raw.text).replace(/\r/g, '').slice(0, 200).trim(); else if (e) item.e = e; else item.find = find;
+    if (find && raw.hint) item.hint = clip(raw.hint, 30);
+    if (img && raw.auto) item.auto = true; // photo picked by the server, not yet looked at
     if (alias.length) item.alias = alias;
     if (credit) item.credit = credit;
     items.push(item);
@@ -143,6 +148,34 @@ function assertUnique(list, field, value, id) {
   if (list.some((x) => keyOf(x[field]) === k && String(x.id) !== String(id))) {
     throw new InputError(field === 'q' ? 'That question is already in the list.' : field === 'name' ? 'There is already a deck with that name.' : 'That prompt is already in the list.');
   }
+}
+
+// Extra cards for decks (data/faceoff-extra.js). Each is added once and remembered, so a card
+// you delete stays deleted. Existing cards, photos and settings are never touched, and a deck
+// you deleted or renamed isn't brought back.
+const singular = (s) => keyOf(s).replace(/s$/, '');
+function planExtras(seeded) {
+  const plan = { changed: [], created: [], keys: [], count: 0 };
+  for (const x of EXTRA) {
+    const dk = keyOf(x.deck);
+    const fresh = x.cards.filter((c) => !seeded.has(`card:${dk}/${keyOf(c.n)}`));
+    if (!fresh.length) continue;
+    const names = [dk, ...(x.also || [])];
+    const deck = decks.find((d) => names.includes(keyOf(d.name)));
+    const have = new Set((deck ? deck.items : []).map((i) => singular(i.n)));
+    const add = fresh.filter((c) => !have.has(singular(c.n))).map((c) => (c.text ? { ...c } : { ...c, hint: x.hint }));
+    if (deck) {
+      const room = add.slice(0, Math.max(0, 150 - deck.items.length));
+      if (room.length) plan.changed.push({ deck, items: [...deck.items, ...room] });
+      plan.count += room.length;
+    } else if (!seeded.has('deck:' + dk) && x.icon) {
+      plan.created.push({ name: x.deck, kind: 'picture', icon: x.icon, items: add });
+      plan.keys.push(['deck', dk]);
+      plan.count += add.length;
+    }
+    for (const c of fresh) plan.keys.push(['card', `${dk}/${keyOf(c.n)}`]);
+  }
+  return plan;
 }
 
 // ─── Postgres ────────────────────────────────────────────────────────────────
@@ -225,6 +258,27 @@ async function initPostgres() {
       console.log(`[db] updated picture addresses / icon for the "${d.name}" deck`);
     }
   }
+
+  const extra = planExtras(seeded);
+  if (extra.keys.length) {
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      for (const { deck, items } of extra.changed) await c.query('UPDATE decks SET items=$1, updated_at=NOW() WHERE id=$2', [JSON.stringify(items), Number(deck.id)]);
+      for (const d of extra.created) {
+        await c.query('INSERT INTO decks (name, kind, icon, items) VALUES ($1,$2,$3,$4)', [d.name, d.kind, d.icon, JSON.stringify(d.items)]);
+      }
+      for (const [kind, key] of extra.keys) await c.query('INSERT INTO seeds (kind, key) VALUES ($1,$2) ON CONFLICT DO NOTHING', [kind, key]);
+      await c.query('COMMIT');
+    } catch (e) {
+      await c.query('ROLLBACK');
+      throw e;
+    } finally {
+      c.release();
+    }
+    decks = (await pool.query('SELECT * FROM decks ORDER BY id')).rows.map(rowDeck);
+    console.log(`[db] added ${extra.count} more Face-Off cards (${extra.created.length} new decks)`);
+  }
   mode = 'postgres';
 }
 
@@ -258,6 +312,10 @@ function initFile() {
     decks.push({ id: String(fileState.nextId++), ...d, enabled: true });
     fileState.seeds.push('deck:' + keyOf(d.name));
   }
+  const extra = planExtras(new Set(fileState.seeds));
+  for (const { deck, items } of extra.changed) deck.items = items;
+  for (const d of extra.created) decks.push({ id: String(fileState.nextId++), ...d, enabled: true });
+  for (const [kind, key] of extra.keys) fileState.seeds.push(`${kind}:${key}`);
   writeFile();
   mode = 'file';
 }
@@ -374,20 +432,56 @@ async function removeHuddle(id) {
 
 // ─── Face-Off decks ──────────────────────────────────────────────────────────
 let fallbackD = null;
+const ready = (it) => !!(it.img || it.text || it.e);
 function activeDecks() {
-  const on = decks.filter((d) => d.enabled && d.items.length >= 4);
+  // cards still waiting for a photo stay out of the game
+  const on = decks.filter((d) => d.enabled).map((d) => ({ ...d, items: d.items.filter(ready) })).filter((d) => d.items.length >= 4);
   if (on.length >= 3) return on;
   let n = 0;
   return (fallbackD ||= builtinDecks().map((d) => ({ id: 'f' + ++n, ...d, enabled: true })));
 }
 const findDeck = (id) => decks.find((d) => String(d.id) === String(id)) || (fallbackD || []).find((d) => String(d.id) === String(id));
 
-async function saveDeck(input) {
+// deck writes happen one at a time, so an edit and a background photo can't overwrite each other
+let deckLock = Promise.resolve();
+function locked(fn) {
+  const run = deckLock.then(fn);
+  deckLock = run.catch(() => {});
+  return run;
+}
+
+const waitingCards = () => decks.flatMap((d) => d.items.filter((it) => !ready(it) && it.find).map((it) => ({ deckId: d.id, n: it.n, find: it.find, hint: it.hint || '' })));
+
+// The background photo finder found one. Returns the updated deck, or null if the card has
+// since been deleted, renamed or given a picture.
+const setCardPhoto = (deckId, n, img, credit) => locked(async () => {
+  const deck = decks.find((d) => String(d.id) === String(deckId));
+  const at = deck ? deck.items.findIndex((it) => it.n === n && !ready(it)) : -1;
+  if (at < 0) return null;
+  const { find, hint, ...rest } = deck.items[at];
+  const items = deck.items.slice();
+  items[at] = { ...rest, img, ...(credit ? { credit } : {}), auto: true };
+  if (mode === 'postgres') await pool.query('UPDATE decks SET items=$1, updated_at=NOW() WHERE id=$2', [JSON.stringify(items), Number(deck.id)]);
+  const saved = { ...deck, items };
+  decks = decks.map((d) => (d === deck ? saved : d));
+  if (mode === 'file') writeFile();
+  return saved;
+});
+
+const saveDeck = (input) => locked(() => saveDeckNow(input));
+async function saveDeckNow(input) {
   const v = cleanDeck(input);
   const id = input.id ?? null;
   assertUnique(decks, 'name', v.name, id);
   const existing = id != null ? decks.find((d) => String(d.id) === String(id)) : null;
   if (id != null && !existing) throw new InputError('That deck was deleted.');
+  // photos that arrived while this deck was open in the editor
+  if (existing) {
+    v.items = v.items.map((it) => {
+      const now = !ready(it) && existing.items.find((x) => x.n === it.n && x.img);
+      return now ? { ...it, find: undefined, hint: undefined, img: now.img, credit: now.credit, auto: now.auto } : it;
+    });
+  }
   let saved;
   if (mode === 'postgres') {
     const r = existing
@@ -404,7 +498,8 @@ async function saveDeck(input) {
   return saved;
 }
 
-async function removeDeck(id) {
+const removeDeck = (id) => locked(() => removeDeckNow(id));
+async function removeDeckNow(id) {
   const existing = decks.find((d) => String(d.id) === String(id));
   if (!existing) return false;
   if (mode === 'postgres') await pool.query('DELETE FROM decks WHERE id=$1', [Number(existing.id)]);
@@ -466,5 +561,5 @@ async function getImage(ref) {
 module.exports = {
   init, info, InputError,
   triviaAll, huddleAll, decksAll, activeTrivia, activeHuddle, activeDecks, findDeck,
-  saveTrivia, removeTrivia, saveHuddle, removeHuddle, saveDeck, removeDeck, saveImage, getImage,
+  saveTrivia, removeTrivia, saveHuddle, removeHuddle, saveDeck, removeDeck, saveImage, getImage, waitingCards, setCardPhoto,
 };
