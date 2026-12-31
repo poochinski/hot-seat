@@ -625,7 +625,7 @@ function DeckForm({ data, initial, onClose }) {
         )}
         {bulk === 'auto' && (
           <div className="ed-panel">
-            <div className="tiny">Gives every card a real photo from Wikipedia and Wikimedia Commons, about 2 seconds a card. Cards that already have a real photo keep it. Not happy? Swap a card with Find photo, or Cancel to keep the deck as it was.</div>
+            <div className="tiny">Gives every card a real photo, a few seconds a card. Cards that already have a real photo keep it. Not happy? Swap a card with Find photo, or Cancel to keep the deck as it was.</div>
             <label>Word to add to every search <span className="tiny">(optional: "dog" for dog breeds, "bird" so Turkey isn't the country)</span>
               <input className="field" maxLength={30} value={hint} onChange={(e) => setHint(e.target.value)} placeholder="dog" />
             </label>
@@ -692,6 +692,7 @@ function DeckForm({ data, initial, onClose }) {
         <PhotoPicker
           initial={(items.find((x) => x.key === picking) || {}).n || ''}
           hint={hint}
+          stock={data.stock}
           onClose={() => setPicking(null)}
           onPick={(url, credit) => { setItem(picking, { img: url, credit, e: null, text: null, auto: false }); setPicking(null); }}
         />
@@ -700,7 +701,7 @@ function DeckForm({ data, initial, onClose }) {
   );
 }
 
-function PhotoPicker({ initial, hint, onPick, onClose }) {
+function PhotoPicker({ initial, hint, stock = [], onPick, onClose }) {
   const [q, setQ] = useState(initial);
   const [results, setResults] = useState(null);
   const [busy, setBusy] = useState('');
@@ -721,6 +722,26 @@ function PhotoPicker({ initial, hint, onPick, onClose }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  // a picture copied from anywhere (like Google Images) can be pasted straight in
+  useEffect(() => {
+    const onPaste = async (e) => {
+      const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith('image/'));
+      if (!file) return;
+      e.preventDefault();
+      setBusy('Saving the pasted picture…');
+      setError('');
+      try {
+        const res = await emitAck('editor:uploadImage', await shrinkPicture(file));
+        if (!res.ok) throw new Error(res.error);
+        onPick(res.url, null);
+      } catch (err) {
+        setError(err.message);
+        setBusy('');
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [onPick]);
   const pick = async (r) => {
     setBusy('Saving that photo…');
     setError('');
@@ -735,8 +756,11 @@ function PhotoPicker({ initial, hint, onPick, onClose }) {
         <form className="ed-filters" onSubmit={(e) => { e.preventDefault(); search(); }}>
           <input className="field ed-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="What should it show?" autoFocus />
           <button className="btn primary" type="submit" disabled={!!busy}>Search</button>
+          <a className="btn" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }} target="_blank" rel="noreferrer"
+            href={`https://www.google.com/search?tbm=isch&tbs=il:cl&q=${encodeURIComponent(q)}`}>Google Images ↗</a>
         </form>
-        <div className="tiny" style={{ margin: '8px 0' }}>{busy || `From Wikipedia and Wikimedia Commons (free to reuse)${hint ? `, searching with "${hint}" too` : ''}. Tap a photo to see it big. Not right? Try other words.`}</div>
+        <div className="tiny" style={{ marginTop: 6 }}>From Google (opens showing reusable pictures): copy the picture, come back here and paste it. Or save it and use Upload on the card.</div>
+        <div className="tiny" style={{ margin: '8px 0' }}>{busy || `Free-to-reuse photos${hint ? `, searching with "${hint}" too` : ''}. Tap a photo to see it big. Not right? Try other words.`}</div>
         {error && <div className="ed-error" role="alert">{error}</div>}
         <div className="ed-photos">
           {(results || []).map((r) => (
@@ -746,6 +770,10 @@ function PhotoPicker({ initial, hint, onPick, onClose }) {
             </button>
           ))}
           {results && !results.length && !error && <div className="muted">No photos found. Try different words.</div>}
+        </div>
+        <div className="tiny" style={{ marginTop: 10 }}>
+          {stock.length ? <>Photos from {stock.map((n) => <a key={n} href={n === 'Pexels' ? 'https://www.pexels.com' : 'https://pixabay.com'} target="_blank" rel="noreferrer" style={{ color: 'var(--cyan)' }}>{n}</a>).reduce((x, y) => [x, ' and ', y])}, plus Wikipedia, Wikimedia Commons and Flickr.</>
+            : 'Stock photos are off. Add a free Pexels or Pixabay key to get plainer photos (see the README).'}
         </div>
       </div>
       {preview != null && results?.[preview] && (

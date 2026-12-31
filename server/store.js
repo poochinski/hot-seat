@@ -468,6 +468,22 @@ const setCardPhoto = (deckId, n, img, credit) => locked(async () => {
   return saved;
 });
 
+// Photos the server picked from Wikipedia that nobody has looked at yet, and a way to swap one.
+const uncheckedCards = () => decks.flatMap((d) => d.items.filter((it) => it.auto && /^Wikipedia: /.test(it.credit || ''))
+  .map((it) => ({ deckId: d.id, n: it.n, img: it.img, find: it.credit.slice(11) })));
+const swapAutoPhoto = (deckId, n, oldImg, img, credit) => locked(async () => {
+  const deck = decks.find((d) => String(d.id) === String(deckId));
+  const at = deck ? deck.items.findIndex((it) => it.n === n && it.auto && it.img === oldImg) : -1;
+  if (at < 0) return null;
+  const items = deck.items.slice();
+  items[at] = { ...items[at], img, credit };
+  if (mode === 'postgres') await pool.query('UPDATE decks SET items=$1, updated_at=NOW() WHERE id=$2', [JSON.stringify(items), Number(deck.id)]);
+  const saved = { ...deck, items };
+  decks = decks.map((d) => (d === deck ? saved : d));
+  if (mode === 'file') writeFile();
+  return saved;
+});
+
 const saveDeck = (input) => locked(() => saveDeckNow(input));
 async function saveDeckNow(input) {
   const v = cleanDeck(input);
@@ -561,5 +577,5 @@ async function getImage(ref) {
 module.exports = {
   init, info, InputError,
   triviaAll, huddleAll, decksAll, activeTrivia, activeHuddle, activeDecks, findDeck,
-  saveTrivia, removeTrivia, saveHuddle, removeHuddle, saveDeck, removeDeck, saveImage, getImage, waitingCards, setCardPhoto,
+  saveTrivia, removeTrivia, saveHuddle, removeHuddle, saveDeck, removeDeck, saveImage, getImage, waitingCards, setCardPhoto, uncheckedCards, swapAutoPhoto,
 };

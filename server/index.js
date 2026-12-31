@@ -120,7 +120,7 @@ io.on('connection', (socket) => {
   });
   socket.on('editor:get', () => {
     socket.join('editors');
-    socket.emit('editor:data', { ...store.info(), trivia: store.triviaAll(), huddle: store.huddleAll(), decks: store.decksAll() });
+    socket.emit('editor:data', { ...store.info(), stock: [photos.pexelsOn() && 'Pexels', photos.pixabayOn() && 'Pixabay'].filter(Boolean), trivia: store.triviaAll(), huddle: store.huddleAll(), decks: store.decksAll() });
   });
   editorAction('editor:saveTrivia', async (q) => {
     const item = await store.saveTrivia(q);

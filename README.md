@@ -73,6 +73,15 @@ Open **/editor** (or tap **Question editor** on the splash page). It works on a 
 - **Real photos:** in a deck, **Find photo** on any card searches Wikipedia and Wikimedia Commons (free-to-reuse photos) and saves the one you tap. **Find photos for all** gives every card that isn't already a real photo the best match (3D pictures included), about 2 seconds a card; add a word like "dog" or "bird" so ambiguous answers (Boxer, Turkey) find the right thing. **Paste answers** adds a list of cards at once, handy for new decks like Dogs. Extra cards in `server/data/faceoff-extra.js` are added to decks once, and the server finds their photos in the background after a deploy (marked NEW in the editor until you save the deck; set `HOTSEAT_AUTO_PHOTOS=off` to turn that off). The search runs from the game server, one request a second, as Wikimedia asks; each photo keeps its credit (photographer and license).
 - Changes save right away, and the game uses them the next time it picks a question, even mid-game.
 
+### Plainer photos: free stock photo keys (recommended)
+
+Without a key, photo search uses Wikipedia, Wikimedia Commons and Flickr (paintings, maps and old scans are filtered out). For plain stock photos, add one or both free keys on Railway (**hot-seat** service → **Variables**). Never put keys in the code.
+
+- `PEXELS_API_KEY`: sign up at https://www.pexels.com/api/ (200 searches an hour)
+- `PIXABAY_API_KEY`: sign up at https://pixabay.com/api/docs/ (the key shows on that page once you're logged in)
+
+Google closed its image search to new apps, so the photo search has a **Google Images** button instead: copy a picture there and paste it into the photo search window.
+
 ### Saving edits on Railway (do this once)
 
 Edits are kept in a Postgres database, the same setup as Jaypardy:

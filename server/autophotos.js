@@ -28,6 +28,27 @@ async function patiently(fn) {
   }
 }
 
+// Photos picked earlier that turn out to be paintings, maps and so on: swap for a plain photo.
+async function replaceArt(onDeck) {
+  const cards = store.uncheckedCards();
+  const swapped = [];
+  for (let i = 0; i < cards.length; i += 40) {
+    const batch = cards.slice(i, i + 40);
+    let art;
+    try { art = (await patiently(() => photos.leadPhotos([...new Set(batch.map((c) => c.find))]))).art; } catch (e) { console.warn('[autophotos]', e.message); continue; }
+    for (const card of batch.filter((c) => art.has(c.find))) {
+      try {
+        const [best] = await patiently(() => photos.searchPhotos(card.find.replace(/\s*\(.*\)$/, ''), '', { quick: true, auto: true }));
+        if (!best) continue;
+        const pic = await patiently(() => photos.fetchPhoto(best.id));
+        const deck = await store.swapAutoPhoto(card.deckId, card.n, card.img, await store.saveImage(pic.mime, pic.data), best.credit);
+        if (deck) { swapped.push(card.n); onDeck(deck); }
+      } catch (e) { console.warn(`[autophotos] ${card.n}: ${e.message}`); }
+    }
+  }
+  if (swapped.length) console.log(`[autophotos] swapped old art for plain photos: ${swapped.join(', ')}`);
+}
+
 async function run(onDeck) {
   if (running || process.env.HOTSEAT_AUTO_PHOTOS === 'off') return;
   running = true;
@@ -35,8 +56,7 @@ async function run(onDeck) {
   let found = 0;
   try {
     const todo = store.waitingCards();
-    if (!todo.length) return;
-    console.log(`[autophotos] finding photos for ${todo.length} cards`);
+    if (todo.length) console.log(`[autophotos] finding photos for ${todo.length} cards`);
     for (let i = 0; i < todo.length; i += 40) {
       const batch = todo.slice(i, i + 40);
       let leads = new Map();
@@ -46,7 +66,7 @@ async function run(onDeck) {
       for (const card of batch) {
         try {
           let best = leads.get(card.find);
-          if (!best) [best] = await patiently(() => photos.searchPhotos(card.n, card.hint, { quick: true }));
+          if (!best) [best] = await patiently(() => photos.searchPhotos(card.n, card.hint, { quick: true, auto: true }));
           if (!best) { missed.push(card.n); continue; }
           const pic = await patiently(() => photos.fetchPhoto(best.id));
           const deck = await store.setCardPhoto(card.deckId, card.n, await store.saveImage(pic.mime, pic.data), best.credit);
@@ -57,7 +77,8 @@ async function run(onDeck) {
         }
       }
     }
-    console.log(`[autophotos] done: ${found} photos added${missed.length ? `, none found for ${missed.join(', ')}` : ''}`);
+    if (todo.length) console.log(`[autophotos] done: ${found} photos added${missed.length ? `, none found for ${missed.join(', ')}` : ''}`);
+    await replaceArt(onDeck);
   } finally {
     running = false;
   }
