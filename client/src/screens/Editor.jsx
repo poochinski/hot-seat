@@ -487,12 +487,13 @@ function DeckForm({ initial, onClose }) {
   const isNew = initial.id == null;
   const [name, setName] = useState(initial.name);
   const [enabled, setEnabled] = useState(initial.enabled !== false);
-  const [icon, setIcon] = useState(initial.icon || null);
+  const icon = initial.icon || null; // deck icons stay the 3D emoji pictures
   const [items, setItems] = useState(() => initial.items.map(withKey));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(null);
   const [picking, setPicking] = useState(null); // item key being given a photo
+  const [viewing, setViewing] = useState(null); // item key shown big
   const [hint, setHint] = useState('');
   const [bulk, setBulk] = useState(null); // 'answers' | 'auto' panel
   const [answersText, setAnswersText] = useState('');
@@ -596,7 +597,7 @@ function DeckForm({ initial, onClose }) {
           <button className="btn small" disabled={!!uploading} onClick={() => fileRef.current?.click()}>+ Upload pictures</button>
           <button className="btn small" onClick={() => setItems((xs) => [...xs, withKey({ n: '', text: '' })])}>+ Text clue</button>
           <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
-          <span className="tiny">{uploading || `${items.length} items. Tap a picture to make it the deck's icon.`}</span>
+          <span className="tiny">{uploading || `${items.length} items. Tap a picture to see it big.`}</span>
         </div>
         {bulk === 'answers' && (
           <div className="ed-panel">
@@ -625,7 +626,7 @@ function DeckForm({ initial, onClose }) {
             <div key={it.key} className="ed-item">
               <div className="ed-item-pic">
                 {it.img || it.e ? (
-                  <button className={`ed-pic-btn ${icon && icon === it.img ? 'icon' : ''}`} onClick={() => it.img && setIcon(it.img)} title="Use as the deck icon">
+                  <button className="ed-pic-btn" onClick={() => setViewing(it.key)} title="See it big">
                     <FoPicture fo={it} size={84} round={false} />
                   </button>
                 ) : it.text != null ? (
@@ -650,6 +651,25 @@ function DeckForm({ initial, onClose }) {
         {error && <div className="ed-error" role="alert">{error}</div>}
         <FormButtons isNew={isNew} saving={saving || !!uploading} onSave={save} onDelete={remove} onClose={onClose} what="deck" />
       </div>
+      {viewing != null && (() => {
+        const pics = items.filter((x) => x.img);
+        const i = pics.findIndex((x) => x.key === viewing);
+        const it = pics[i];
+        if (!it) return null;
+        return (
+          <BigPicture
+            src={it.img} title={it.n || 'Untitled card'}
+            info={`${i + 1} of ${pics.length}${it.credit ? ` · ${it.credit}` : ''}`}
+            onPrev={i > 0 ? () => setViewing(pics[i - 1].key) : null}
+            onNext={i < pics.length - 1 ? () => setViewing(pics[i + 1].key) : null}
+            onBack={() => setViewing(null)}
+            actions={[
+              { label: 'Find another photo', onClick: () => { setViewing(null); setPicking(it.key); } },
+              { label: 'Close', kind: 'primary', onClick: () => setViewing(null) },
+            ]}
+          />
+        );
+      })()}
       {picking != null && (
         <PhotoPicker
           initial={(items.find((x) => x.key === picking) || {}).n || ''}
@@ -726,38 +746,50 @@ function PhotoPicker({ initial, hint, onPick, onClose }) {
   );
 }
 
-// The chosen photo, big, so it can be checked before it goes in the deck.
-function PhotoPreview({ r, pos, busy, error, onPrev, onNext, onBack, onUse }) {
-  const [src, setSrc] = useState(r.large || r.thumb);
-  useEffect(() => setSrc(r.large || r.thumb), [r]);
+// A picture shown big, with arrows to flip and buttons along the bottom.
+function BigPicture({ src, fallback, title, info, error, onPrev, onNext, onBack, actions, onEnter }) {
+  const [shown, setShown] = useState(src);
+  useEffect(() => setShown(src), [src]);
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'ArrowLeft' && onPrev) onPrev();
       else if (e.key === 'ArrowRight' && onNext) onNext();
       else if (e.key === 'Escape') { e.stopPropagation(); onBack(); }
-      else if (e.key === 'Enter' && !busy) onUse();
+      else if (e.key === 'Enter' && onEnter) onEnter();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [onPrev, onNext, onBack, onUse, busy]);
+  }, [onPrev, onNext, onBack, onEnter]);
   return (
-    <div className="ed-preview" role="dialog" aria-modal="true" aria-label="Photo preview" onMouseDown={(e) => e.target === e.currentTarget && onBack()}>
-      <div className="ed-preview-img">
-        {onPrev && <button className="ed-preview-arrow left" onClick={onPrev} aria-label="Previous photo">‹</button>}
-        <img src={src} alt={r.title} onError={() => src !== r.thumb && setSrc(r.thumb)} />
-        {onNext && <button className="ed-preview-arrow right" onClick={onNext} aria-label="Next photo">›</button>}
+    <div className="ed-preview" role="dialog" aria-modal="true" aria-label={title || 'Picture'} onMouseDown={(e) => e.target === e.currentTarget && onBack()}>
+      <div className="ed-preview-img" onMouseDown={(e) => e.target === e.currentTarget && onBack()}>
+        {onPrev && <button className="ed-preview-arrow left" onClick={onPrev} aria-label="Previous">‹</button>}
+        {shown ? <img src={shown} alt={title || ''} onError={() => fallback && shown !== fallback && setShown(fallback)} /> : null}
+        {onNext && <button className="ed-preview-arrow right" onClick={onNext} aria-label="Next">›</button>}
       </div>
       <div className="ed-preview-bar">
         <div className="ed-preview-info">
-          <div className="ed-preview-title">{r.title}</div>
-          <div className="tiny">{pos} · {r.source}{r.credit ? ` · ${r.credit}` : ''}{r.page && <> · <a href={r.page} target="_blank" rel="noreferrer">source</a></>}</div>
+          <div className="ed-preview-title">{title}</div>
+          {info && <div className="tiny">{info}</div>}
           {error && <div className="ed-error" role="alert" style={{ marginTop: 6 }}>{error}</div>}
         </div>
         <div className="ed-preview-buttons">
-          <button className="btn ghost" onClick={onBack}>Back</button>
-          <button className="btn primary" disabled={!!busy} onClick={onUse}>{busy || 'Use this photo'}</button>
+          {actions.map((a) => <button key={a.label} className={`btn ${a.kind || 'ghost'}`} disabled={a.disabled} onClick={a.onClick}>{a.label}</button>)}
         </div>
       </div>
     </div>
   );
 }
+
+// A search result, big, so it can be checked before it goes in the deck.
+function PhotoPreview({ r, pos, busy, error, onPrev, onNext, onBack, onUse }) {
+  return (
+    <BigPicture
+      src={r.large || r.thumb} fallback={r.thumb} title={r.title} error={error}
+      info={<>{pos} · {r.source}{r.credit ? ` · ${r.credit}` : ''}{r.page && <> · <a href={r.page} target="_blank" rel="noreferrer">source</a></>}</>}
+      onPrev={onPrev} onNext={onNext} onBack={onBack} onEnter={busy ? null : onUse}
+      actions={[{ label: 'Back', onClick: onBack }, { label: busy || 'Use this photo', kind: 'primary', disabled: !!busy, onClick: onUse }]}
+    />
+  );
+}
+

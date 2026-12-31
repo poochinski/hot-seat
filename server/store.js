@@ -97,6 +97,19 @@ function cleanHuddle(input) {
 // browsers keep pictures for a long time).
 const IMG_RE = /^\/(fo\/[a-z0-9/_.-]+|img\/\d+(-[a-f0-9]{8,64})?)$/i;
 const fingerprint = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
+// Deck icons are always 3D emoji pictures (/fo/…), never photos. A new deck gets the first
+// 3D picture in it, or one picked from its name, or a framed picture.
+const ICON_WORDS = [[/dog|pupp|canine/i, '/fo/f/dog-face.webp'], [/spice|salt|condiment|season/i, '/fo/f/salt.webp']];
+function deckIcon(name, wanted, items) {
+  if (wanted && /^\/fo\//.test(wanted)) return wanted;
+  const builtin = DECKS.find((d) => keyOf(d.name) === keyOf(name));
+  if (builtin && builtin.icon) return builtin.icon;
+  const emoji = items.find((i) => i.img && /^\/fo\/(f|o)\//.test(i.img));
+  if (emoji) return emoji.img;
+  const byName = ICON_WORDS.find(([re]) => re.test(name));
+  return byName ? byName[1] : '/fo/f/framed-picture.webp';
+}
+
 function cleanDeck(input) {
   const name = clip(input.name, 40);
   if (name.length < 2) throw new InputError('Give the deck a name.');
@@ -120,7 +133,7 @@ function cleanDeck(input) {
   }
   if (items.length < 4) throw new InputError('A deck needs at least 4 pictures or clues.');
   if (items.length > 150) throw new InputError('Keep a deck to 150 items or fewer.');
-  const icon = input.icon && IMG_RE.test(input.icon) ? String(input.icon) : (items.find((i) => i.img) || {}).img || null;
+  const icon = deckIcon(name, input.icon && IMG_RE.test(input.icon) ? String(input.icon) : null, items);
   const kind = items.every((i) => i.text) ? 'text' : 'picture';
   return { name, kind, icon, items, enabled: input.enabled !== false };
 }
@@ -204,12 +217,12 @@ async function initPostgres() {
   };
   for (const d of decks) {
     const items = d.items.map((it) => (it.img ? { ...it, img: upgrade(it.img) } : it));
-    const icon = upgrade(d.icon);
+    const icon = deckIcon(d.name, d.icon, items);
     if (icon !== d.icon || items.some((it, i) => it.img !== d.items[i].img)) {
       await pool.query('UPDATE decks SET items=$1, icon=$2 WHERE id=$3', [JSON.stringify(items), icon, Number(d.id)]);
       d.items = items;
       d.icon = icon;
-      console.log(`[db] gave the "${d.name}" deck fingerprinted picture addresses`);
+      console.log(`[db] updated picture addresses / icon for the "${d.name}" deck`);
     }
   }
   mode = 'postgres';
@@ -239,6 +252,7 @@ function initFile() {
     huddle.push({ id: fileState.nextId++, ...h, enabled: true });
     fileState.seeds.push('huddle:' + keyOf(h.prompt));
   }
+  for (const d of decks) d.icon = deckIcon(d.name, d.icon, d.items);
   for (const d of builtinDecks()) {
     if (seeded.has('deck:' + keyOf(d.name))) continue;
     decks.push({ id: String(fileState.nextId++), ...d, enabled: true });
