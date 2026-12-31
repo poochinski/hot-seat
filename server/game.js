@@ -48,7 +48,7 @@ const BUZZ_WINDOW_MS = 300;
 const DEFAULTS = {
   roundMins: 20, voteAt: 2, legendAt: 5,
   buzzSecs: 10, answerSecs: 15, stealSecs: 12, rescueSecs: 20,
-  voteSecs: 25, huddleSecs: 90, faceoffSecs: 45, deckPickSecs: 15,
+  voteSecs: 25, huddleSecs: 90, faceoffSecs: 25, deckPickSecs: 15,
   buzzMode: 'auto', // 'auto' = buzzers open after a reading pause, 'host' = the host opens them
 };
 

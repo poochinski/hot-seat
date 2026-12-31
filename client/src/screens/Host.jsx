@@ -120,7 +120,7 @@ function Lobby({ view }) {
         {setting('voteAt', 'Silent vote opens at', [[2, '2 wins'], [3, '3 wins'], [0, 'Off']])}
         {setting('legendAt', 'Legend at', [[4, '4'], [5, '5'], [6, '6']])}
         {setting('buzzMode', 'Buzzers open', [['auto', 'After a pause'], ['host', 'When I tap']])}
-        {setting('faceoffSecs', 'Face-Off clock', [[30, '30s'], [45, '45s'], [60, '60s']])}
+        {setting('faceoffSecs', 'Face-Off clock', [[25, '25s'], [30, '30s'], [45, '45s'], [60, '60s']])}
         {setting('huddleSecs', 'Team Huddle time', [[60, '60s'], [90, '90s'], [120, '120s']])}
         <div className="tiny">Round 1: King of the Hill (Spin Trivia). Round 2: Face-Off &amp; Team Huddle. About {s.roundMins} minutes each; when time is up, the turn in progress finishes. The final round is still to come.</div>
         <button className="btn primary big" disabled={!canStart} onClick={() => send('host:start')}>START THE GAME</button>
