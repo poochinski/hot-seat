@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useGame, useTicker, send } from '../socket';
-import { Crown, fmt, teamTint } from '../components/ui';
+import { Crown, fmt, teamTint, FoPicture, DeckIcon } from '../components/ui';
 
 // Keep the phone screen awake so the connection doesn't drop (iOS 16.4+, Android Chrome).
 function useWakeLock(on) {
@@ -167,7 +167,7 @@ function InSeat({ view, me, now }) {
       <>
         <Big sub="Pick a deck. You'll go first.">PICK YOUR DECK</Big>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {c.deckChoices.map((d) => <button key={d.id} className="btn big" onClick={() => send('player:deck', { deckId: d.id })}>{d.icon} {d.name}</button>)}
+          {c.deckChoices.map((d) => <button key={d.id} className="btn big" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }} onClick={() => send('player:deck', { deckId: d.id })}><DeckIcon icon={d.icon} size={40} /> {d.name}</button>)}
         </div>
         <Countdown view={view} now={now} />
       </>
@@ -289,7 +289,7 @@ function FaceOffPhone({ view, me, now, opp }) {
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, textAlign: 'center' }}>
       <div className="pc" style={{ fontSize: 40, color: me.foActive ? 'var(--magenta)' : 'var(--ink-3)' }}>{me.foActive ? 'YOUR TURN! SAY IT OUT LOUD' : `${opp?.name.toUpperCase()}'S TURN`}</div>
-      <div style={{ fontSize: 110 }}>{f.emoji}</div>
+      <FoPicture fo={f} size={180} textWidth={Math.min(340, window.innerWidth - 40)} />
       <div className="pc" style={{ fontSize: 64 }}>{(rem(me.pid) / 1000).toFixed(1)}s</div>
       <div className="tiny">The host taps correct when you name it. Then the clock switches.</div>
     </div>

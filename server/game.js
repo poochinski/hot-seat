@@ -1,7 +1,6 @@
 // Hot Seat game engine. The server owns all state; screens only send intents.
 const bank = require('./store');
 const { DECADES, TOPICS } = require('./data/categories');
-const { DECKS } = require('./data/faceoff');
 const { keyOf, findAnswer } = require('./match');
 
 const GAME_LABEL = { trivia: 'Spin Trivia', faceoff: 'Face-Off', huddle: 'Team Huddle', ovy: 'Old vs Young' };
@@ -730,9 +729,10 @@ class Game {
 
   // ─── Face-Off ───────────────────────────────────────────────────────────────
   startDeckPick() {
+    const decks = bank.activeDecks();
     const recent = this.usedDecks.slice(-3);
-    let ids = DECKS.map((d) => d.id).filter((id) => !recent.includes(id));
-    if (ids.length < 3) ids = DECKS.map((d) => d.id);
+    let ids = decks.map((d) => d.id).filter((id) => !recent.includes(id));
+    if (ids.length < 3) ids = decks.map((d) => d.id);
     this.cur.deckChoices = shuffle(ids).slice(0, 3);
     this.cur.picker = this.cur.b;
     this.setPhase('deck', dur(this.settings.deckPickSecs * 1000), () => this.chooseDeck(null, pick(this.cur.deckChoices), true));
@@ -743,7 +743,7 @@ class Game {
     const c = this.cur;
     if (!force && pid !== c.picker) return;
     if (!c.deckChoices.includes(deckId)) return;
-    const deck = DECKS.find((d) => d.id === deckId);
+    const deck = bank.activeDecks().find((d) => d.id === deckId) || bank.activeDecks()[0];
     this.usedDecks.push(deckId);
     const ms = this.settings.faceoffSecs * 1000;
     c.fo = {
@@ -1037,16 +1037,18 @@ class Game {
       }
       if (c.deckChoices) {
         cv.deckChoices = c.deckChoices.map((id) => {
-          const d = DECKS.find((x) => x.id === id);
-          return { id, name: d.name, icon: d.icon };
+          const d = bank.findDeck(id) || { name: 'Pictures', icon: null };
+          return { id, name: d.name, icon: d.icon || null, kind: d.kind || 'picture' };
         });
         cv.picker = c.picker;
       }
       if (c.fo) {
         const f = c.fo;
         const item = f.items[f.idx % f.items.length];
+        const upNext = f.items[(f.idx + 1) % f.items.length];
         cv.fo = {
-          deckName: f.deckName, emoji: item.e, active: f.active, counts: f.counts,
+          deckName: f.deckName, emoji: item.e || null, img: item.img || null, text: item.text || null,
+          nextImg: upNext.img || null, active: f.active, counts: f.counts,
           clocks: { [c.a]: Math.max(0, this.foRemaining(c.a)), [c.b]: Math.max(0, this.foRemaining(c.b)) },
           running: this.phase === 'faceoff', passing: !!f.passUntil, speed: SPEED,
           name: isHost || f.passUntil || this.phase === 'result' ? item.n : null,

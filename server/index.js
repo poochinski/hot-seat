@@ -7,7 +7,8 @@ const store = require('./store');
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' }, pingInterval: 10000, pingTimeout: 8000 });
+// maxHttpBufferSize leaves room for picture uploads from the editor
+const io = new Server(server, { cors: { origin: '*' }, pingInterval: 10000, pingTimeout: 8000, maxHttpBufferSize: 5e6 });
 
 // ─── broadcast: every socket gets its own view (no answers leak to phones/TV) ─
 let pending = false;
@@ -114,7 +115,7 @@ io.on('connection', (socket) => {
   });
   socket.on('editor:get', () => {
     socket.join('editors');
-    socket.emit('editor:data', { ...store.info(), trivia: store.triviaAll(), huddle: store.huddleAll() });
+    socket.emit('editor:data', { ...store.info(), trivia: store.triviaAll(), huddle: store.huddleAll(), decks: store.decksAll() });
   });
   editorAction('editor:saveTrivia', async (q) => {
     const item = await store.saveTrivia(q);
@@ -135,6 +136,17 @@ io.on('connection', (socket) => {
     return {};
   });
 
+  editorAction('editor:saveDeck', async (d) => {
+    const item = await store.saveDeck(d);
+    io.to('editors').emit('editor:deck', { item });
+    return { item };
+  });
+  editorAction('editor:deleteDeck', async ({ id }) => {
+    if (await store.removeDeck(id)) io.to('editors').emit('editor:deck', { removed: id });
+    return {};
+  });
+  editorAction('editor:uploadImage', async ({ mime, data }) => ({ url: await store.saveImage(mime, data) }));
+
   socket.on('disconnect', () => {
     if (socket.data.role === 'player' && socket.data.pid) {
       game.detach(socket.data.pid);
@@ -144,6 +156,20 @@ io.on('connection', (socket) => {
 });
 
 // ─── http ─────────────────────────────────────────────────────────────────────
+// pictures uploaded in the editor
+app.get('/img/:id', async (req, res) => {
+  try {
+    const img = await store.getImage(req.params.id);
+    if (!img) return res.status(404).end();
+    res.set('Content-Type', img.mime);
+    res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(img.data);
+  } catch (e) {
+    console.error('[img]', e.message);
+    res.status(500).end();
+  }
+});
+
 app.get('/health', (req, res) => res.json({ ok: true, phase: game.phase, players: game.players.size }));
 
 const clientBuild = path.join(__dirname, '../client/dist');

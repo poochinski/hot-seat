@@ -17,6 +17,7 @@ const path = require('path');
 const { TRIVIA } = require('./data/trivia');
 const { MILLIONAIRE } = require('./data/trivia-millionaire');
 const { HUDDLE } = require('./data/huddle');
+const { DECKS } = require('./data/faceoff');
 const { DECADES, TOPICS } = require('./data/categories');
 
 const FILE = process.env.HOTSEAT_DATA_FILE || path.join(__dirname, 'data', 'local-db.json');
@@ -29,12 +30,16 @@ const builtinTrivia = () => [
   ...MILLIONAIRE.map((q) => ({ d: q.d, t: q.t, q: q.q, a: q.a, f: null, source: 'MillionaireDB' })),
 ];
 const builtinHuddle = () => HUDDLE.map((h) => ({ d: h.d, t: h.t, prompt: h.prompt, answers: h.answers, secs: h.secs || null }));
+const builtinDecks = () => DECKS.map((d) => ({ name: d.name, kind: d.kind || 'picture', icon: d.icon || null, items: d.items }));
+const UPLOAD_DIR = process.env.HOTSEAT_UPLOAD_DIR || path.join(path.dirname(FILE), 'uploads');
 
 let mode = 'builtin';
 let problem = null; // shown in the editor when the database can't be reached
 let pool = null;
 let trivia = [];
 let huddle = [];
+let decks = [];
+const memImages = new Map(); // uploads when there's no database or file storage
 let fileState = null;
 
 // Start with the built-in lists so the game (and the tests) work before init().
@@ -42,6 +47,7 @@ function loadBuiltin() {
   let n = 0;
   trivia = builtinTrivia().map((q) => ({ id: 'b' + ++n, ...q, enabled: true }));
   huddle = builtinHuddle().map((h) => ({ id: 'b' + ++n, ...h, enabled: true }));
+  decks = builtinDecks().map((d) => ({ id: 'b' + ++n, ...d, enabled: true }));
 }
 loadBuiltin();
 
@@ -85,16 +91,44 @@ function cleanHuddle(input) {
   return { d, t, prompt, answers, secs, enabled: input.enabled !== false };
 }
 
+const IMG_RE = /^\/(fo\/[a-z0-9/_.-]+|img\/\d+)$/i;
+function cleanDeck(input) {
+  const name = clip(input.name, 40);
+  if (name.length < 2) throw new InputError('Give the deck a name.');
+  const seen = new Set();
+  const items = [];
+  for (const raw of Array.isArray(input.items) ? input.items : []) {
+    const n = clip(raw && raw.n, 80);
+    if (!n || seen.has(keyOf(n))) continue;
+    const img = raw.img && IMG_RE.test(raw.img) ? String(raw.img) : null;
+    const text = img ? null : clip(String(raw.text || '').replace(/\r/g, ''), 200) || null;
+    const e = !img && !text ? clip(raw.e, 8) || null : null;
+    if (!img && !text && !e) continue;
+    seen.add(keyOf(n));
+    const alias = [...new Set((Array.isArray(raw.alias) ? raw.alias : []).map((x) => clip(x, 80)).filter(Boolean))].slice(0, 12);
+    const item = { n };
+    if (img) item.img = img; else if (text) item.text = String(raw.text).replace(/\r/g, '').slice(0, 200).trim(); else item.e = e;
+    if (alias.length) item.alias = alias;
+    items.push(item);
+  }
+  if (items.length < 4) throw new InputError('A deck needs at least 4 pictures or clues.');
+  if (items.length > 150) throw new InputError('Keep a deck to 150 items or fewer.');
+  const icon = input.icon && IMG_RE.test(input.icon) ? String(input.icon) : (items.find((i) => i.img) || {}).img || null;
+  const kind = items.every((i) => i.text) ? 'text' : 'picture';
+  return { name, kind, icon, items, enabled: input.enabled !== false };
+}
+
 function assertUnique(list, field, value, id) {
   const k = keyOf(value);
   if (list.some((x) => keyOf(x[field]) === k && String(x.id) !== String(id))) {
-    throw new InputError(field === 'q' ? 'That question is already in the list.' : 'That prompt is already in the list.');
+    throw new InputError(field === 'q' ? 'That question is already in the list.' : field === 'name' ? 'There is already a deck with that name.' : 'That prompt is already in the list.');
   }
 }
 
 // ─── Postgres ────────────────────────────────────────────────────────────────
 const rowTrivia = (r) => ({ id: r.id, d: r.decade, t: r.topic, q: r.question, a: r.answers, f: r.fact, source: r.source, enabled: r.enabled });
 const rowHuddle = (r) => ({ id: r.id, d: r.decade, t: r.topic, prompt: r.prompt, answers: r.answers, secs: r.secs, enabled: r.enabled });
+const rowDeck = (r) => ({ id: String(r.id), name: r.name, kind: r.kind, icon: r.icon, items: r.items, enabled: r.enabled });
 
 async function initPostgres() {
   const { Pool } = require('pg');
@@ -108,12 +142,19 @@ async function initPostgres() {
     id SERIAL PRIMARY KEY, decade TEXT NOT NULL, topic TEXT NOT NULL, prompt TEXT NOT NULL,
     answers JSONB NOT NULL, secs INT, enabled BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS decks (
+    id SERIAL PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'picture', icon TEXT,
+    items JSONB NOT NULL, enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS images (
+    id SERIAL PRIMARY KEY, mime TEXT NOT NULL, data BYTEA NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())`);
   await pool.query(`CREATE TABLE IF NOT EXISTS seeds (kind TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (kind, key))`);
 
   // add any built-in questions this database hasn't seen before
   const seeded = new Set((await pool.query('SELECT kind, key FROM seeds')).rows.map((r) => r.kind + ':' + r.key));
   const newT = builtinTrivia().filter((q) => !seeded.has('trivia:' + keyOf(q.q)));
   const newH = builtinHuddle().filter((h) => !seeded.has('huddle:' + keyOf(h.prompt)));
+  const newD = builtinDecks().filter((d) => !seeded.has('deck:' + keyOf(d.name)));
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -127,6 +168,10 @@ async function initPostgres() {
         [h.d, h.t, h.prompt, JSON.stringify(h.answers), h.secs]);
       await client.query('INSERT INTO seeds (kind, key) VALUES ($1,$2) ON CONFLICT DO NOTHING', ['huddle', keyOf(h.prompt)]);
     }
+    for (const d of newD) {
+      await client.query('INSERT INTO decks (name, kind, icon, items) VALUES ($1,$2,$3,$4)', [d.name, d.kind, d.icon, JSON.stringify(d.items)]);
+      await client.query('INSERT INTO seeds (kind, key) VALUES ($1,$2) ON CONFLICT DO NOTHING', ['deck', keyOf(d.name)]);
+    }
     await client.query('COMMIT');
   } catch (e) {
     await client.query('ROLLBACK');
@@ -134,25 +179,28 @@ async function initPostgres() {
   } finally {
     client.release();
   }
-  if (newT.length || newH.length) console.log(`[db] added ${newT.length} built-in questions and ${newH.length} huddle lists`);
+  if (newT.length || newH.length || newD.length) console.log(`[db] added ${newT.length} built-in questions, ${newH.length} huddle lists, ${newD.length} Face-Off decks`);
 
   trivia = (await pool.query('SELECT * FROM trivia ORDER BY id')).rows.map(rowTrivia);
   huddle = (await pool.query('SELECT * FROM huddle ORDER BY id')).rows.map(rowHuddle);
+  decks = (await pool.query('SELECT * FROM decks ORDER BY id')).rows.map(rowDeck);
   mode = 'postgres';
 }
 
 // ─── JSON file ───────────────────────────────────────────────────────────────
 function writeFile() {
   const tmp = FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify({ ...fileState, trivia, huddle }));
+  fs.writeFileSync(tmp, JSON.stringify({ ...fileState, trivia, huddle, decks }));
   fs.renameSync(tmp, FILE);
 }
 
 function initFile() {
   fileState = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : { nextId: 1, seeds: [], trivia: [], huddle: [] };
   const seeded = new Set(fileState.seeds);
+  fileState.decks ||= [];
   trivia = fileState.trivia;
   huddle = fileState.huddle;
+  decks = fileState.decks;
   for (const q of builtinTrivia()) {
     if (seeded.has('trivia:' + keyOf(q.q))) continue;
     trivia.push({ id: fileState.nextId++, ...q, enabled: true });
@@ -163,6 +211,11 @@ function initFile() {
     huddle.push({ id: fileState.nextId++, ...h, enabled: true });
     fileState.seeds.push('huddle:' + keyOf(h.prompt));
   }
+  for (const d of builtinDecks()) {
+    if (seeded.has('deck:' + keyOf(d.name))) continue;
+    decks.push({ id: String(fileState.nextId++), ...d, enabled: true });
+    fileState.seeds.push('deck:' + keyOf(d.name));
+  }
   writeFile();
   mode = 'file';
 }
@@ -172,7 +225,7 @@ async function init() {
   if (process.env.DATABASE_URL) {
     try {
       await initPostgres();
-      console.log(`[db] Postgres ready: ${trivia.length} questions, ${huddle.length} huddle lists`);
+      console.log(`[db] Postgres ready: ${trivia.length} questions, ${huddle.length} huddle lists, ${decks.length} Face-Off decks`);
       return;
     } catch (e) {
       problem = `Couldn't reach the database (${e.message}). Using the built-in questions; edits won't be saved.`;
@@ -198,6 +251,7 @@ function info() {
 
 const triviaAll = () => trivia;
 const huddleAll = () => huddle;
+const decksAll = () => decks;
 // If every question got switched off, fall back to the built-in list so a game never stalls.
 let fallbackT = null;
 let fallbackH = null;
@@ -276,8 +330,90 @@ async function removeHuddle(id) {
   return true;
 }
 
+// ─── Face-Off decks ──────────────────────────────────────────────────────────
+let fallbackD = null;
+function activeDecks() {
+  const on = decks.filter((d) => d.enabled && d.items.length >= 4);
+  if (on.length >= 3) return on;
+  let n = 0;
+  return (fallbackD ||= builtinDecks().map((d) => ({ id: 'f' + ++n, ...d, enabled: true })));
+}
+const findDeck = (id) => decks.find((d) => String(d.id) === String(id)) || (fallbackD || []).find((d) => String(d.id) === String(id));
+
+async function saveDeck(input) {
+  const v = cleanDeck(input);
+  const id = input.id ?? null;
+  assertUnique(decks, 'name', v.name, id);
+  const existing = id != null ? decks.find((d) => String(d.id) === String(id)) : null;
+  if (id != null && !existing) throw new InputError('That deck was deleted.');
+  let saved;
+  if (mode === 'postgres') {
+    const r = existing
+      ? await pool.query('UPDATE decks SET name=$1, kind=$2, icon=$3, items=$4, enabled=$5, updated_at=NOW() WHERE id=$6 RETURNING *',
+        [v.name, v.kind, v.icon, JSON.stringify(v.items), v.enabled, Number(existing.id)])
+      : await pool.query('INSERT INTO decks (name, kind, icon, items, enabled) VALUES ($1,$2,$3,$4,$5) RETURNING *',
+        [v.name, v.kind, v.icon, JSON.stringify(v.items), v.enabled]);
+    saved = rowDeck(r.rows[0]);
+  } else {
+    saved = existing ? { ...existing, ...v } : { id: mode === 'file' ? String(fileState.nextId++) : 'n' + Date.now(), ...v };
+  }
+  decks = existing ? decks.map((d) => (d === existing ? saved : d)) : [...decks, saved];
+  if (mode === 'file') writeFile();
+  return saved;
+}
+
+async function removeDeck(id) {
+  const existing = decks.find((d) => String(d.id) === String(id));
+  if (!existing) return false;
+  if (mode === 'postgres') await pool.query('DELETE FROM decks WHERE id=$1', [Number(existing.id)]);
+  decks = decks.filter((d) => d !== existing);
+  if (mode === 'file') writeFile();
+  return true;
+}
+
+// ─── uploaded pictures ───────────────────────────────────────────────────────
+const MIMES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+async function saveImage(mime, base64) {
+  if (!MIMES[mime]) throw new InputError('Use a JPG, PNG or WebP picture.');
+  const data = Buffer.from(String(base64 || ''), 'base64');
+  if (data.length < 100) throw new InputError("That picture didn't come through. Try again.");
+  if (data.length > 3 * 1024 * 1024) throw new InputError('That picture is too big (3 MB max).');
+  if (mode === 'postgres') {
+    const r = await pool.query('INSERT INTO images (mime, data) VALUES ($1,$2) RETURNING id', [mime, data]);
+    return `/img/${r.rows[0].id}`;
+  }
+  if (mode === 'file') {
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+    fileState.nextImage = (fileState.nextImage || 1);
+    const id = fileState.nextImage++;
+    fs.writeFileSync(path.join(UPLOAD_DIR, `${id}.${MIMES[mime]}`), data);
+    writeFile();
+    return `/img/${id}`;
+  }
+  const id = memImages.size + 1;
+  memImages.set(id, { mime, data });
+  return `/img/${id}`;
+}
+
+async function getImage(id) {
+  const n = Number(id);
+  if (!Number.isInteger(n) || n < 1) return null;
+  if (mode === 'postgres') {
+    const r = await pool.query('SELECT mime, data FROM images WHERE id=$1', [n]);
+    return r.rows[0] || null;
+  }
+  if (mode === 'file') {
+    for (const [mime, ext] of Object.entries(MIMES)) {
+      const p = path.join(UPLOAD_DIR, `${n}.${ext}`);
+      if (fs.existsSync(p)) return { mime, data: fs.readFileSync(p) };
+    }
+    return null;
+  }
+  return memImages.get(n) || null;
+}
+
 module.exports = {
   init, info, InputError,
-  triviaAll, huddleAll, activeTrivia, activeHuddle,
-  saveTrivia, removeTrivia, saveHuddle, removeHuddle,
+  triviaAll, huddleAll, decksAll, activeTrivia, activeHuddle, activeDecks, findDeck,
+  saveTrivia, removeTrivia, saveHuddle, removeHuddle, saveDeck, removeDeck, saveImage, getImage,
 };

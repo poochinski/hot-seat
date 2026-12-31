@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { socket } from '../socket';
+import { FoPicture, DeckIcon } from '../components/ui';
 
 // Question editor: add, change, switch off or delete Spin Trivia questions and
 // Team Huddle lists. Everything saves to the server's database right away, and
@@ -34,11 +35,14 @@ export default function Editor() {
     const onData = (d) => setData(d);
     const onTrivia = (msg) => setData((d) => d && { ...d, trivia: upsert(d.trivia, msg) });
     const onHuddle = (msg) => setData((d) => d && { ...d, huddle: upsert(d.huddle, msg) });
+    const onDeck = (msg) => setData((d) => d && { ...d, decks: upsert(d.decks, msg) });
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('editor:data', onData);
     socket.on('editor:trivia', onTrivia);
     socket.on('editor:huddle', onHuddle);
+    socket.on('editor:deck', onDeck);
+    setConnected(socket.connected);
     if (socket.connected) get();
     return () => {
       socket.off('connect', onConnect);
@@ -46,6 +50,7 @@ export default function Editor() {
       socket.off('editor:data', onData);
       socket.off('editor:trivia', onTrivia);
       socket.off('editor:huddle', onHuddle);
+      socket.off('editor:deck', onDeck);
     };
   }, []);
 
@@ -64,9 +69,12 @@ export default function Editor() {
         <button role="tab" aria-selected={tab === 'huddle'} className={`ed-tab ${tab === 'huddle' ? 'on' : ''}`} onClick={() => setTab('huddle')}>
           Team Huddle {data && <span>{data.huddle.length}</span>}
         </button>
+        <button role="tab" aria-selected={tab === 'faceoff'} className={`ed-tab ${tab === 'faceoff' ? 'on' : ''}`} onClick={() => setTab('faceoff')}>
+          Face-Off {data && <span>{data.decks.length}</span>}
+        </button>
       </div>
       {!data ? <div className="muted ed-loading">Loading questions…</div>
-        : tab === 'trivia' ? <TriviaTab data={data} /> : <HuddleTab data={data} />}
+        : tab === 'trivia' ? <TriviaTab data={data} /> : tab === 'huddle' ? <HuddleTab data={data} /> : <DecksTab data={data} />}
     </div>
   );
 }
@@ -203,7 +211,7 @@ function TriviaRow({ q, onEdit }) {
   );
 }
 
-function Sheet({ title, children, onClose }) {
+function Sheet({ title, children, onClose, wide }) {
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -212,7 +220,7 @@ function Sheet({ title, children, onClose }) {
   }, [onClose]);
   return (
     <div className="ed-sheet-wrap" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="ed-sheet" role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`ed-sheet ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="ed-sheet-head"><strong className="pc">{title}</strong><button className="btn small ghost" onClick={onClose} aria-label="Close">✕</button></div>
         {children}
       </div>
@@ -394,6 +402,189 @@ function HuddleForm({ data, initial, onClose }) {
         <label className="ed-check"><input type="checkbox" checked={f.enabled} onChange={(e) => set('enabled', e.target.checked)} /> In the game</label>
         {error && <div className="ed-error" role="alert">{error}</div>}
         <FormButtons isNew={isNew} saving={saving} onSave={save} onDelete={remove} onClose={onClose} what="list" />
+      </div>
+    </Sheet>
+  );
+}
+
+// ─── Face-Off decks ───────────────────────────────────────────────────────────
+// Pictures are shrunk on this device before uploading, so phone photos stay small.
+async function shrinkPicture(file, max = 720) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error("That file isn't a picture this device can open."));
+      i.src = url;
+    });
+    const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+    const dataUrl = canvas.toDataURL(mime, 0.85);
+    return { mime, data: dataUrl.split(',')[1] };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+const nameFromFile = (f) => f.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^./, (c) => c.toUpperCase());
+
+function DecksTab({ data }) {
+  const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState(null);
+  const list = useMemo(() => {
+    const s = search.trim().toLowerCase();
+    return data.decks.filter((d) => !s || d.name.toLowerCase().includes(s) || d.items.some((i) => i.n.toLowerCase().includes(s)));
+  }, [data.decks, search]);
+  return (
+    <div className="ed-body">
+      <div className="ed-filters">
+        <input className="field ed-search" type="search" placeholder="Search decks and answers" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <button className="btn primary" onClick={() => setEditing({ name: '', items: [], enabled: true })}>+ New deck</button>
+      </div>
+      <div className="tiny ed-count">{data.decks.filter((d) => d.enabled).length} decks in the game. Three are offered each Face-Off; about 20 or more pictures per deck works best.</div>
+      <div className="ed-decks">
+        {list.map((d) => <DeckCard key={d.id} d={d} onEdit={() => setEditing(d)} />)}
+        {list.length === 0 && <div className="card muted">No decks match.</div>}
+      </div>
+      {editing && <DeckForm data={data} initial={editing} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+function DeckCard({ d, onEdit }) {
+  const [busy, setBusy] = useState(false);
+  const flip = async () => {
+    setBusy(true);
+    const res = await emitAck('editor:saveDeck', { ...d, enabled: !d.enabled });
+    setBusy(false);
+    if (!res.ok) window.alert(res.error);
+  };
+  return (
+    <div className={`card ed-deck ${d.enabled ? '' : 'off'}`}>
+      <button className="ed-deck-main" onClick={onEdit}>
+        <DeckIcon icon={d.icon} size={54} />
+        <span className="ed-deck-name">{d.name}</span>
+        <span className="tiny">{d.items.length} {d.kind === 'text' ? 'clues' : 'pictures'}</span>
+      </button>
+      <div className="ed-deck-side">
+        <Toggle on={d.enabled} onChange={busy ? undefined : flip} label="In the game" />
+        <button className="btn small" onClick={onEdit}>Edit</button>
+      </div>
+    </div>
+  );
+}
+
+let itemKey = 0;
+const withKey = (it) => ({ ...it, key: ++itemKey, aliasText: (it.alias || []).join(', ') });
+
+function DeckForm({ initial, onClose }) {
+  const isNew = initial.id == null;
+  const [name, setName] = useState(initial.name);
+  const [enabled, setEnabled] = useState(initial.enabled !== false);
+  const [icon, setIcon] = useState(initial.icon || null);
+  const [items, setItems] = useState(() => initial.items.map(withKey));
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(null);
+  const fileRef = useRef(null);
+
+  const setItem = (key, patch) => setItems((xs) => xs.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+  const removeItem = (key) => setItems((xs) => xs.filter((x) => x.key !== key));
+
+  const addFiles = async (files) => {
+    const list = [...files].filter((f) => f.type.startsWith('image/'));
+    for (let i = 0; i < list.length; i++) {
+      setUploading(`Uploading ${i + 1} of ${list.length}…`);
+      try {
+        const pic = await shrinkPicture(list[i]);
+        const res = await emitAck('editor:uploadImage', pic);
+        if (!res.ok) throw new Error(res.error);
+        setItems((xs) => [...xs, withKey({ n: nameFromFile(list[i]), img: res.url })]);
+      } catch (e) {
+        setError(`${list[i].name}: ${e.message}`);
+      }
+    }
+    setUploading(null);
+  };
+
+  const replacePicture = async (key, file) => {
+    if (!file) return;
+    setUploading('Uploading…');
+    try {
+      const res = await emitAck('editor:uploadImage', await shrinkPicture(file));
+      if (!res.ok) throw new Error(res.error);
+      setItem(key, { img: res.url, text: null, e: null });
+    } catch (e) {
+      setError(e.message);
+    }
+    setUploading(null);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setError('');
+    const payload = {
+      id: initial.id, name, enabled, icon,
+      items: items.map(({ n, img, text, e, aliasText }) => ({ n, img, text, e, alias: aliasText.split(',').map((a) => a.trim()).filter(Boolean) })),
+    };
+    const res = await emitAck('editor:saveDeck', payload);
+    setSaving(false);
+    if (res.ok) onClose(); else setError(res.error);
+  };
+  const remove = async () => {
+    setSaving(true);
+    const res = await emitAck('editor:deleteDeck', { id: initial.id });
+    setSaving(false);
+    if (res.ok) onClose(); else setError(res.error);
+  };
+
+  return (
+    <Sheet title={isNew ? 'New Face-Off deck' : 'Edit Face-Off deck'} onClose={onClose} wide>
+      <div className="ed-form">
+        <div className="ed-two">
+          <label>Deck name
+            <input className="field" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="Things in a Garage" autoFocus={isNew} />
+          </label>
+          <label className="ed-check" style={{ alignSelf: 'end', minHeight: 48 }}><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> In the game</label>
+        </div>
+        <div className="ed-add-row">
+          <button className="btn primary small" disabled={!!uploading} onClick={() => fileRef.current?.click()}>+ Add pictures</button>
+          <button className="btn small" onClick={() => setItems((xs) => [...xs, withKey({ n: '', text: '' })])}>+ Add a text clue</button>
+          <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
+          <span className="tiny">{uploading || `${items.length} items. Tap a picture to make it the deck's icon.`}</span>
+        </div>
+        <div className="tiny">Pick several photos at once; each becomes a card named after its file, so rename them below. Text clues show on the TV as written, like "The ______ in the Rye".</div>
+        <div className="ed-items">
+          {items.map((it) => (
+            <div key={it.key} className="ed-item">
+              <div className="ed-item-pic">
+                {it.img || it.e ? (
+                  <button className={`ed-pic-btn ${icon && icon === it.img ? 'icon' : ''}`} onClick={() => it.img && setIcon(it.img)} title="Use as the deck icon">
+                    <FoPicture fo={it} size={84} round={false} />
+                  </button>
+                ) : (
+                  <textarea className="field ed-clue" rows={3} maxLength={200} value={it.text || ''} onChange={(e) => setItem(it.key, { text: e.target.value })} placeholder="The ______ in the Rye" />
+                )}
+                <label className="ed-replace">
+                  {it.img ? 'Replace' : 'Use a picture'}
+                  <input type="file" accept="image/*" hidden onChange={(e) => { replacePicture(it.key, e.target.files[0]); e.target.value = ''; }} />
+                </label>
+              </div>
+              <div className="ed-item-fields">
+                <input className="field" maxLength={80} value={it.n} onChange={(e) => setItem(it.key, { n: e.target.value })} placeholder="Answer" aria-label="Answer" />
+                <input className="field small" maxLength={300} value={it.aliasText} onChange={(e) => setItem(it.key, { aliasText: e.target.value })} placeholder="Also OK (comma-separated)" aria-label="Other accepted answers" />
+              </div>
+              <button className="btn small ghost ed-item-x" onClick={() => removeItem(it.key)} aria-label={`Remove ${it.n || 'item'}`}>✕</button>
+            </div>
+          ))}
+        </div>
+        {error && <div className="ed-error" role="alert">{error}</div>}
+        <FormButtons isNew={isNew} saving={saving || !!uploading} onSave={save} onDelete={remove} onClose={onClose} what="deck" />
       </div>
     </Sheet>
   );

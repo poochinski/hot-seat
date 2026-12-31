@@ -125,3 +125,44 @@ export function Chip({ children, strong }) {
     }}>{children}</div>
   );
 }
+
+// A Face-Off clue: an uploaded or built-in picture, a fill-in-the-blank text card, or an emoji.
+export function FoPicture({ fo, size = 300, textWidth, round = false }) {
+  if (!fo) return null;
+  if (fo.img) {
+    return (
+      <div className="pop" key={fo.img} style={{
+        width: size, height: size, borderRadius: round ? '50%' : size * 0.12, flex: 'none',
+        background: 'radial-gradient(circle, #24359C, #0A1240 72%)', border: '3px solid var(--cyan)',
+        boxShadow: '0 0 50px rgba(61,225,255,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+      }}>
+        <img src={fo.img} alt="" draggable={false} style={{ width: '82%', height: '82%', objectFit: 'contain', filter: 'drop-shadow(0 6px 14px rgba(0,0,0,.45))' }} />
+      </div>
+    );
+  }
+  if (fo.text) {
+    const w = textWidth || size * 1.9;
+    // size the type so the whole clue fits the card: area ≈ 0.9 · fontSize² · characters
+    const len = Math.max(6, fo.text.length);
+    const inner = w * 0.86, h = size * 0.85;
+    const fs = Math.round(Math.max(size * 0.09, Math.min(size * 0.24, Math.sqrt((inner * h) / (0.9 * len)))));
+    return (
+      <div className="pop" key={fo.text} style={{
+        width: w, minHeight: size * 0.8, maxWidth: '100%', padding: `${Math.round(w * 0.05)}px ${Math.round(w * 0.06)}px`, borderRadius: 22, flex: 'none',
+        background: 'linear-gradient(160deg, #1E2C8A, #0A1240)', border: '3px solid var(--cyan)', boxShadow: '0 0 50px rgba(61,225,255,.45)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', whiteSpace: 'pre-line',
+        fontSize: fs, fontWeight: 700, lineHeight: 1.2, color: '#fff',
+      }}>{fo.text}</div>
+    );
+  }
+  return (
+    <div className="pop" key={fo.emoji} style={{ width: size, height: size, borderRadius: '50%', background: 'radial-gradient(circle, #1E2C8A, #0A1240 70%)', border: '3px solid var(--cyan)', boxShadow: '0 0 50px rgba(61,225,255,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.57 }}>{fo.emoji}</div>
+  );
+}
+
+// A deck's icon: a picture path or an emoji.
+export function DeckIcon({ icon, size = 64 }) {
+  if (!icon) return <span style={{ fontSize: size * 0.8 }}>🖼️</span>;
+  if (String(icon).startsWith('/')) return <img src={icon} alt="" style={{ width: size, height: size, objectFit: 'contain' }} />;
+  return <span style={{ fontSize: size }}>{icon}</span>;
+}

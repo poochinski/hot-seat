@@ -67,6 +67,7 @@ Open **/editor** (or tap **Question editor** on the splash page). It works on a 
 
 - **Spin Trivia:** search, filter by decade and topic, add, edit, delete, or switch a question off without deleting it. The grid at the top shows how many questions each decade and topic has, so you can see what needs more.
 - **Team Huddle:** add or edit "name as many" lists. One answer per line; other spellings that should count go after ` / ` (a slash with spaces around it), like `Peter / Pete`.
+- **Face-Off:** 32 decks built from the Face-Off list: picture decks (3D illustrations), Flags, U.S. States and Geography (outline maps), and fill-in-the-blank decks (Popular Books, Kids' Books, Idioms, Songs About Places, Movie Quotes). Open a deck to rename answers, add "also OK" answers, switch it off, add text clues, or **upload your own pictures** (pick several photos at once from a phone or computer; they're shrunk before upload and saved in the database). Tap a picture to make it the deck's icon.
 - Changes save right away, and the game uses them the next time it picks a question, even mid-game.
 
 ### Saving edits on Railway (do this once)
@@ -79,6 +80,8 @@ Edits are kept in a Postgres database, the same setup as Jaypardy:
 
 Without a database the editor still works, but edits are saved to a file that Railway wipes on every redeploy (the editor shows a yellow warning when that's the case). Questions you edit or delete never come back on a redeploy; new questions added to the data files later still get picked up.
 
+Face-Off pictures: [Microsoft Fluent Emoji](https://github.com/microsoft/fluentui-emoji) (MIT), [OpenMoji](https://openmoji.org) (CC BY-SA 4.0), [flag-icons](https://github.com/lipis/flag-icons) (MIT), and state/country outlines drawn from US Census and Natural Earth data (public domain).
+
 Spin Trivia questions marked "MillionaireDB" come from the [MillionaireDB question sheet](https://docs.google.com/spreadsheets/d/1-SYaM0xz_f7YLtMnIk6WkyDa78JOsk-mJD37diF-Vuc) by MrMartley64, picked from the easier levels and sorted into decade and topic.
 
 ## Adding questions
@@ -87,5 +90,5 @@ The easiest way is the question editor above. The built-in lists in `server/data
 
 - `trivia.js` and `trivia-millionaire.js`: `{ d: "'80s", t: 'Movies', q: 'Question?', a: ['Correct', 'Wrong 1', 'Wrong 2', 'Wrong 3'], f: 'Optional fun fact' }`. The first answer is always the correct one; the game shuffles them. Decades: `'50s '60s '70s '80s '90s 2000s 2010s 2020s`. Topics: `Music Movies TV Sports News Pop Culture`.
 - `huddle.js`: a prompt plus a list of answers, each with optional `alias` spellings. Matching already ignores "the", plurals, punctuation and one typo.
-- `faceoff.js`: picture decks. Each picture is an emoji with its name.
+- `faceoff.js`: Face-Off decks. Each item has an answer (`n`) and either a picture (`img`, files in `client/public/fo/`) or a text clue (`text`), plus optional `alias` answers.
 

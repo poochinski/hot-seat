@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useGame, useTicker, send } from '../socket';
-import { Crown, fmt } from '../components/ui';
+import { Crown, fmt, FoPicture, DeckIcon } from '../components/ui';
 import { timeLeft } from './Display';
 
 const PHASE_LABEL = {
@@ -237,7 +237,7 @@ function Main({ view, now }) {
       {p === 'deck' && (
         <>
           <div className="muted">{(c.picker === c.a.pid ? c.a : c.b).name} is picking a deck on their phone. You can pick for them:</div>
-          <div className="row">{c.deckChoices.map((d) => <button key={d.id} className="btn" onClick={() => send('host:deck', { deckId: d.id })}>{d.icon} {d.name}</button>)}</div>
+          <div className="row">{c.deckChoices.map((d) => <button key={d.id} className="btn" style={{ display: 'flex', alignItems: 'center', gap: 8 }} onClick={() => send('host:deck', { deckId: d.id })}><DeckIcon icon={d.icon} size={28} /> {d.name}</button>)}</div>
         </>
       )}
       {(p === 'foReady' || p === 'faceoff') && <FaceOffControls view={view} now={now} />}
@@ -293,7 +293,7 @@ function FaceOffControls({ view, now }) {
         <>
           <div className="tiny">{active.name} is up. The picture is:</div>
           <div className="row" style={{ gap: 14 }}>
-            <span style={{ fontSize: 64 }}>{f.emoji}</span>
+            <FoPicture fo={f} size={96} textWidth={230} />
             <div>
               <div className="pc" style={{ fontSize: 44, lineHeight: 1 }}>{(f.name || '').toUpperCase()}</div>
               {f.alias?.length > 0 && <div className="tiny">Also OK: {f.alias.join(', ')}</div>}

@@ -8,7 +8,7 @@ export function timeLeft(view, now) {
   if (ms <= 0) return 'LAST TURN';
   return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')} LEFT`;
 }
-import { Stage, TeamPanel, LowerThird, TimerRing, Crown, Logo, Chip, fmt, teamTint } from '../components/ui';
+import { Stage, TeamPanel, LowerThird, TimerRing, Crown, Logo, Chip, fmt, teamTint, FoPicture, DeckIcon } from '../components/ui';
 import Reels from '../components/Reels';
 import { unlockAudio, play, spinTicks, chime } from '../sound';
 
@@ -327,7 +327,7 @@ function DeckCenter({ view, now }) {
       <div style={{ display: 'flex', gap: 18 }}>
         {(c.deckChoices || []).map((d) => (
           <div key={d.id} className="glass" style={{ width: 190, padding: '18px 12px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, borderColor: 'var(--cyan)' }}>
-            <div style={{ fontSize: 64 }}>{d.icon}</div>
+            <DeckIcon icon={d.icon} size={72} />
             <div className="pc" style={{ fontSize: 26, textAlign: 'center' }}>{d.name.toUpperCase()}</div>
           </div>
         ))}
@@ -530,7 +530,8 @@ function FaceOff({ view, now }) {
             </>
           ) : (
             <>
-              <div key={f.emoji} className="pop" style={{ width: 300, height: 300, borderRadius: '50%', background: 'radial-gradient(circle, #1E2C8A, #0A1240 70%)', border: '3px solid var(--cyan)', boxShadow: '0 0 50px rgba(61,225,255,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 170 }}>{f.emoji}</div>
+              <FoPicture fo={f} size={f.img ? 360 : 300} textWidth={560} />
+              {f.nextImg && <img src={f.nextImg} alt="" style={{ display: 'none' }} />}
               {f.passing ? (
                 <div className="pc" style={{ fontSize: 40, color: 'var(--gold)' }}>PASS · IT WAS {String(f.name || '').toUpperCase()}</div>
               ) : (
