@@ -48,27 +48,35 @@ function lev(a, b) {
 }
 
 function tolerance(len) {
-  if (len >= 12) return 2;
+  if (len >= 10) return 2;
   if (len >= 5) return 1;
   return 0;
 }
 
-function matchesOne(inputKey, candidate) {
+// how many typos away (0 = exact), or Infinity if it isn't a match
+function distance(inputKey, candidate) {
   const k = keyOf(candidate);
-  if (!k || !inputKey) return false;
-  if (k === inputKey) return true;
-  return lev(inputKey, k) <= tolerance(k.length);
+  if (!k || !inputKey) return Infinity;
+  if (k === inputKey) return 0;
+  const d = lev(inputKey, k);
+  return d <= tolerance(k.length) ? d : Infinity;
 }
 
 // answers: [{ a: 'Abbey Road', alias: ['abbey'] }]  -> index of the answer, or -1
 function findAnswer(answers, input) {
   const inputKey = keyOf(input);
   if (!inputKey) return -1;
+  // the closest answer wins, so "South Carolina" never lands on "North Carolina"
+  let best = -1;
+  let bestD = Infinity;
   for (let i = 0; i < answers.length; i++) {
-    const cands = [answers[i].a, ...(answers[i].alias || [])];
-    if (cands.some((c) => matchesOne(inputKey, c))) return i;
+    for (const c of [answers[i].a, ...(answers[i].alias || [])]) {
+      const d = distance(inputKey, c);
+      if (d === 0) return i;
+      if (d < bestD) { bestD = d; best = i; }
+    }
   }
-  return -1;
+  return best;
 }
 
 module.exports = { normalize, keyOf, lev, findAnswer };

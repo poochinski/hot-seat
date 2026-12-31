@@ -3,7 +3,9 @@
 const fs = require('fs');
 const path = require('path');
 const { Game } = require('../game');
-const { HUDDLE } = require('../data/huddle');
+const { HUDDLE: CORE } = require('../data/huddle');
+const { MORE } = require('../data/huddle-more');
+const HUDDLE = [...CORE, ...MORE];
 
 const g = new Game(() => {});
 const PEOPLE = [
@@ -168,6 +170,10 @@ huddle('Name all 32 NFL teams (team names are fine)', [
   ['Dad', 'Seahawks'], ['Dad', 'Chiefs'], ['Mia', 'Eagles'], ['Uncle Rob', 'Cowboys'], ['Cousin Ty', '49ers'], ['Grandpa John', 'Packers'], ['Dad', 'Bears'], ['Mia', 'Bills'], ['Cousin Ty', 'Raiders'], ['Uncle Rob', 'Broncos'], ['Dad', 'Steelers'], ['Mia', 'Patriots'],
   ['Alexandra', 'Seahawks'], ['Jake', 'Chiefs'], ['Aunt Sue', 'Giants'], ['Nana', 'Jets'], ['Lily', 'Dolphins'], ['Alexandra', 'Rams'], ['Jake', 'Chargers'], ['Aunt Sue', 'Vikings'], ['Nana', 'Lions'], ['Jake', 'Ravens'],
 ], '-big', 'Team Huddle reveal: a big board (32 answers)');
+huddle('Alaska and Hawaii became states in 1959. Name the 50 states!', [
+  ...['Oregon', 'Washington', 'Idaho', 'Nevada', 'Texas', 'Florida', 'Maine', 'North Carolina', 'Ohio', 'Utah', 'Alaska', 'Iowa'].map((x) => ['Dad', x]),
+  ...['Oregon', 'Hawaii', 'New York', 'Georgia', 'Montana', 'West Virginia', 'Massachusetts', 'Kansas', 'Texas', 'Vermont'].map((x) => ['Nana', x]),
+], '-states', 'Team Huddle reveal: the biggest board (50 states)');
 
 // ─── finale ──────────────────────────────────────────────────────────────────
 g.clearAll();

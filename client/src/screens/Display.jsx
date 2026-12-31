@@ -578,7 +578,7 @@ function HuddleReveal({ view }) {
   const r = view.result;
   const h = view.cur.huddle;
   const board = r?.board || [];
-  const cols = board.length > 20 ? 4 : board.length > 8 ? 3 : 2;
+  const cols = board.length > 40 ? 5 : board.length > 20 ? 4 : board.length > 8 ? 3 : 2;
   const rows = Math.max(1, Math.ceil(board.length / cols));
   const rowH = Math.max(44, Math.min(88, Math.floor((500 - (rows - 1) * 8) / rows)));
   const font = rowH >= 72 ? 24 : rowH >= 56 ? 20 : 17;

@@ -18,6 +18,7 @@ const path = require('path');
 const { TRIVIA } = require('./data/trivia');
 const { MILLIONAIRE } = require('./data/trivia-millionaire');
 const { HUDDLE } = require('./data/huddle');
+const { MORE } = require('./data/huddle-more');
 const { DECKS } = require('./data/faceoff');
 const { EXTRA } = require('./data/faceoff-extra');
 const { withArtist } = require('./data/song-artists');
@@ -32,7 +33,7 @@ const builtinTrivia = () => [
   ...TRIVIA.map((q) => ({ d: q.d, t: q.t, q: q.q, a: q.a, f: q.f || null, source: 'Hot Seat' })),
   ...MILLIONAIRE.map((q) => ({ d: q.d, t: q.t, q: q.q, a: q.a, f: null, source: 'MillionaireDB' })),
 ];
-const builtinHuddle = () => HUDDLE.map((h) => ({ d: h.d, t: h.t, prompt: h.prompt, answers: h.answers, secs: h.secs || null }));
+const builtinHuddle = () => [...HUDDLE, ...MORE].map((h) => ({ d: h.d, t: h.t, prompt: h.prompt, answers: h.answers, secs: h.secs || null }));
 const builtinDecks = () => DECKS.map((d) => ({ name: d.name, kind: d.kind || 'picture', icon: d.icon || null, items: d.items.map(withArtist) }));
 const UPLOAD_DIR = process.env.HOTSEAT_UPLOAD_DIR || path.join(path.dirname(FILE), 'uploads');
 
