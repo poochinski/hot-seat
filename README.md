@@ -49,8 +49,8 @@ For development, run `npm run dev:server` and `npm run dev:client` (Vite on port
 - **Face-Off:** picture naming with a chess clock (25 s each by default). The host taps ✓ or PASS on the iPad. First clock to zero loses. If every picture gets used first, whoever has more time left wins. Moves the crown.
 - **Team Huddle:** both teams talk and type a shared "name as many as you can" list. +25 per correct answer. The host can count close answers the game didn't match.
 - **Old vs Young** is switched off for now (the code is still there for a later round).
-- **Silent vote:** once a King has 2 straight wins, everyone not in the seat votes on their phone, in silence, to tilt the next spin. Each team counts as half the crowd. Crowd power: 40% at 2 wins, 60% at 3, 75% at 4+.
-- **Bounty:** knocking off a King with 2+ wins pays 50 × their streak. **Legend:** 5 straight wins = +250, and the throne empties.
+- **Points in Round 1:** every right answer is 100, steals included. Wrong answers cost nothing. The King stays on the throne until someone beats them.
+- **Silent vote:** once a King has 4 straight wins (3, 5 or off in the lobby), everyone not in the seat votes on their phone, in silence, to tilt the next spin. Each team counts as half the crowd. Crowd power: 40% on the first vote, 60% on the second, 75% after that. While the vote is on, each King win pays 50 more than the last: 150, 200, 250… When the King loses, the next King starts over at 100.
 - **Quiet rules:** the bench doesn't help unless the screen says HUDDLE. The host has a −50 score button for blurting.
 
 ## Host tips

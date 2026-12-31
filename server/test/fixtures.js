@@ -56,7 +56,7 @@ snap('reveal-rescue', 'Reveal: a team rescue (crown unchanged)');
 // ─── a King on a streak: silent vote, then the challenger takes the crown ───
 g.clearAll();
 scores(1250, 1100);
-g.king = { pid: id('Grandpa John'), team: 'A', streak: 3 };
+g.king = { pid: id('Grandpa John'), team: 'A', streak: 5 };
 lineup('A', ['Mia', 'Uncle Rob', 'Cousin Ty', 'Dad']);
 lineup('B', ['Jake', 'Lily', 'Alexandra', 'Aunt Sue', 'Nana']);
 g.turn = 6;
@@ -78,23 +78,7 @@ g.buzz(id('Jake'), g.cur.duel.armId, 388);
 g.buzz(id('Grandpa John'), g.cur.duel.armId, 640);
 snap('answer-king', 'King vs challenger: the challenger buzzed first');
 g.answer(id('Jake'), 2);
-snap('reveal-crown', 'Reveal: the challenger takes the crown + bounty');
-
-// ─── Legend ──────────────────────────────────────────────────────────────────
-g.clearAll();
-g.king = { pid: id('Jake'), team: 'B', streak: 4 };
-lineup('B', ['Lily', 'Alexandra', 'Aunt Sue', 'Nana']);
-lineup('A', ['Mia', 'Uncle Rob', 'Cousin Ty', 'Dad', 'Grandpa John']);
-g.cur = { id: 'turnL', game: 'trivia', a: id('Jake'), b: id('Mia'), kingAtStart: { ...g.king } };
-setQ(Q('2010s', 'Movies', "Which 2013 Disney movie features the song 'Let It Go'?", ['Moana', 'Frozen', 'Tangled', 'Encanto'], 1));
-g.cur.spin = { id: 'sL', game: 'trivia', decade: '2010s', topic: 'Movies' };
-g.afterSpin();
-g.showQuestion();
-g.openBuzz();
-g.buzz(id('Jake'), g.cur.duel.armId, 301);
-g.buzz(id('Mia'), g.cur.duel.armId, 455);
-g.answer(id('Jake'), 1);
-snap('reveal-legend', 'Reveal: five straight wins makes a Legend');
+snap('reveal-crown', 'Reveal: the challenger takes the crown');
 
 // ─── end of round 1 → round 2 title card ─────────────────────────────────────
 g.clearAll();
@@ -102,7 +86,6 @@ scores(1650, 1900);
 g.king = { pid: id('Alexandra'), team: 'B', streak: 1 };
 lineup('B', ['Aunt Sue', 'Nana', 'Lily', 'Jake']);
 lineup('A', ['Uncle Rob', 'Cousin Ty', 'Dad', 'Mia', 'Grandpa John']);
-g.legends = [{ pid: id('Jake'), name: 'Jake', round: 1 }];
 g.turn = 11;
 g.roundEndsAt = Date.now() - 1;
 g.nextTurn();
@@ -189,10 +172,10 @@ snap('result-faceoff', 'Face-Off result: the winner keeps or takes the crown');
 g.clearAll();
 scores(4350, 3900);
 g.king = { pid: id('Mia'), team: 'A', streak: 2 };
-g.p(id('Jake')).stats = { correct: 7, wrong: 1, steals: 1, bestStreak: 5, faceoffWins: 0, legends: 1 };
-g.p(id('Mia')).stats = { correct: 9, wrong: 2, steals: 2, bestStreak: 3, faceoffWins: 1, legends: 0 };
-g.p(id('Grandpa John')).stats = { correct: 6, wrong: 0, steals: 3, bestStreak: 4, faceoffWins: 0, legends: 0 };
-g.p(id('Aunt Sue')).stats = { correct: 4, wrong: 3, steals: 0, bestStreak: 2, faceoffWins: 2, legends: 0 };
+g.p(id('Jake')).stats = { correct: 7, wrong: 1, steals: 1, bestStreak: 5, faceoffWins: 0 };
+g.p(id('Mia')).stats = { correct: 9, wrong: 2, steals: 2, bestStreak: 3, faceoffWins: 1 };
+g.p(id('Grandpa John')).stats = { correct: 6, wrong: 0, steals: 3, bestStreak: 4, faceoffWins: 0 };
+g.p(id('Aunt Sue')).stats = { correct: 4, wrong: 3, steals: 0, bestStreak: 2, faceoffWins: 2 };
 g.finale();
 snap('finale', 'Finale: the winner and awards');
 

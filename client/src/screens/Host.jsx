@@ -119,8 +119,7 @@ function Lobby({ view }) {
         {setting('roundMins', 'Round 1: Spin Trivia', [[15, '15 min'], [18, '18 min'], [20, '20 min']])}
         {setting('huddleLists', 'Round 2: Team Huddle', [[4, '4 lists'], [5, '5 lists'], [6, '6 lists']])}
         {setting('faceoffs', 'Final: Face-Offs', [[6, '6'], [8, '8'], [10, '10']])}
-        {setting('voteAt', 'Silent vote opens at', [[2, '2 wins'], [3, '3 wins'], [0, 'Off']])}
-        {setting('legendAt', 'Legend at', [[4, '4'], [5, '5'], [6, '6']])}
+        {setting('voteAt', 'Silent vote opens at', [[3, '3 wins'], [4, '4 wins'], [5, '5 wins'], [0, 'Off']])}
         {setting('buzzMode', 'Buzzers open', [['auto', 'After a pause'], ['host', 'When I tap']])}
         {setting('faceoffSecs', 'Face-Off clock', [[25, '25s'], [30, '30s'], [45, '45s'], [60, '60s']])}
         {setting('huddleSecs', 'Team Huddle time', [[60, '60s'], [90, '90s'], [120, '120s']])}
@@ -172,7 +171,7 @@ function Scoreboard({ view }) {
             <div className="tiny">{t.name}</div>
             <div className="pc" style={{ fontSize: 40, lineHeight: 1 }}>{fmt(t.score)}</div>
           </div>
-          {view.king?.team === t.id && <div className="row" style={{ gap: 6 }}><Crown /><b>{view.king.name}</b><span className="tiny">×{view.king.streak}</span></div>}
+          {view.king?.team === t.id && <div className="row" style={{ gap: 6 }}><Crown /><b>{view.king.name}</b><span className="tiny">×{view.king.streak}{view.kingPays > 100 ? ` · next win ${view.kingPays}` : ''}</span></div>}
         </div>
       ))}
     </div>

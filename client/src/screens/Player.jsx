@@ -373,8 +373,8 @@ function ResultView({ view, me }) {
   const iWon = r.winner === me.pid;
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, textAlign: 'center' }}>
-      {(r.crown === 'new' || r.crown === 'take' || r.crown === 'defend' || r.crown === 'legend') && iWon && <Crown size={64} />}
-      <div className="pc" style={{ fontSize: 38, lineHeight: 1.05 }}>{iWon ? (r.crown === 'legend' ? 'YOU ARE A LEGEND!' : r.crown === 'defend' ? 'YOU KEPT THE CROWN!' : r.crown ? 'YOU TOOK THE CROWN!' : 'NICE ONE!') : r.headline.toUpperCase()}</div>
+      {(r.crown === 'new' || r.crown === 'take' || r.crown === 'defend') && iWon && <Crown size={64} />}
+      <div className="pc" style={{ fontSize: 38, lineHeight: 1.05 }}>{iWon ? (r.crown === 'defend' ? 'YOU KEPT THE CROWN!' : r.crown ? 'YOU TOOK THE CROWN!' : 'NICE ONE!') : r.headline.toUpperCase()}</div>
       <div style={{ fontSize: 18, color: 'var(--ink-2)' }}>{r.sub}</div>
       {myTeamPts !== 0 && <div className="pc" style={{ fontSize: 34, color: myTeamPts > 0 ? 'var(--green)' : 'var(--red)' }}>{myTeamPts > 0 ? '+' : ''}{myTeamPts} for your team</div>}
     </div>

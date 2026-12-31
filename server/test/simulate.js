@@ -130,7 +130,7 @@ async function playGame(gameNo) {
     if (v.phase === 'finale' && !acted.has('finale' + gameNo)) {
       acted.add('finale' + gameNo);
       if (!v.awards) fail('no awards at finale');
-      console.log('  final', v.teams.map((t) => `${t.name} ${t.score}`).join(' · '), '| legends', v.legends.length, '| awards', v.awards.map((a) => a.label).join(', '));
+      console.log('  final', v.teams.map((t) => `${t.name} ${t.score}`).join(' · '), '| awards', v.awards.map((a) => a.label).join(', '));
       done();
     }
   });

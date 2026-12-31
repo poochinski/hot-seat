@@ -143,7 +143,7 @@ function Arena({ view, children, lower, spinLanded }) {
     : view.phase === 'vote' ? 'SILENT VOTE · NO TALKING' : 'AND THE REELS SAY…');
   return (
     <div style={{ position: 'absolute', inset: 0, padding: '22px 32px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <Header view={view} right={view.settings.voteAt > 0 && view.king && view.king.streak >= view.settings.voteAt && c?.game === 'trivia' && (view.phase === 'vote' || view.phase === 'spin') ? <div className="pill" style={{ border: '2px solid var(--magenta)', boxShadow: '0 0 18px rgba(255,62,200,.45)' }}>CROWD POWER {Math.round((view.king.streak >= 4 ? 0.75 : view.king.streak >= 3 ? 0.6 : 0.4) * 100)}%</div> : null} />
+      <Header view={view} right={c?.vote && (view.phase === 'vote' || view.phase === 'spin') ? <div className="pill" style={{ border: '2px solid var(--magenta)', boxShadow: '0 0 18px rgba(255,62,200,.45)' }}>CROWD POWER {Math.round(c.vote.power * 100)}%</div> : null} />
       <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24 }}>
         <TeamPanel view={view} teamId="A" />
         <div style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16 }}>{children}</div>
@@ -160,7 +160,7 @@ function KingTag({ view }) {
     <>
       <Crown size={24} />
       <span>KING: {view.king.name.toUpperCase()}</span>
-      {view.bounty > 0 && <span style={{ color: 'var(--gold)' }}>· BOUNTY {fmt(view.bounty)}</span>}
+      {view.kingPays > 100 && <span style={{ color: 'var(--gold)' }}>· NEXT WIN {fmt(view.kingPays)}</span>}
     </>
   );
 }
@@ -230,7 +230,7 @@ function VoteCenter({ view, now }) {
     <>
       <div className="pc" style={{ fontSize: 64, lineHeight: 1, textAlign: 'center', textShadow: '0 0 30px rgba(255,62,200,.6)' }}>THE CROWD IS PLOTTING</div>
       <div style={{ fontSize: 22, color: 'var(--ink-2)', textAlign: 'center', maxWidth: 640 }}>
-        {view.king?.name} has {view.king?.streak} straight wins. Everyone else is voting in silence to tilt the next spin.
+        {view.king?.name} has {view.king?.streak} straight wins and plays for {fmt(view.kingPays)}. Everyone else is voting in silence to tilt the next spin.
       </div>
       <TimerRing deadline={view.deadline} now={now} size={130} />
       <div style={{ display: 'flex', gap: 24 }}>
@@ -401,7 +401,7 @@ function Duel({ view, now }) {
             <Podium view={view} who={c.a} side="a" now={now} />
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, paddingBottom: 6 }}>
               {p === 'read' ? <div className="pc blink" style={{ fontSize: 34, height: 136, display: 'flex', alignItems: 'center' }}>GET READY</div> : <TimerRing deadline={view.deadline} now={now} size={136} />}
-              {c.isCrownGame && view.bounty > 0 && <div className="label">BOUNTY <span style={{ color: 'var(--gold)' }}>{fmt(view.bounty)}</span></div>}
+              {view.kingPays > 100 && p !== 'reveal' && <div className="label">KING PLAYS FOR <span style={{ color: 'var(--gold)' }}>{fmt(view.kingPays)}</span></div>}
               {!c.isCrownGame && <div className="label">POINTS ONLY</div>}
             </div>
             <Podium view={view} who={c.b} side="b" now={now} />
@@ -473,7 +473,7 @@ function PointsLines({ view, lines }) {
 function ResultBanner({ view, fact }) {
   const r = view.result;
   if (!r) return null;
-  const crownGlow = r.crown === 'new' || r.crown === 'take' || r.crown === 'legend';
+  const crownGlow = r.crown === 'new' || r.crown === 'take';
   return (
     <div className="glass pop" style={{ flex: 1, alignSelf: 'stretch', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '10px 24px', borderColor: crownGlow ? 'var(--gold)' : undefined, boxShadow: crownGlow ? '0 0 40px rgba(255,201,74,.4)' : undefined }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
@@ -640,7 +640,6 @@ function Standings({ view }) {
           </div>
         ))}
       </div>
-      {view.legends.length > 0 && <div style={{ fontSize: 20, color: 'var(--gold)' }}>Legends so far: {view.legends.map((l) => l.name).join(', ')}</div>}
       {view.nextRoundName && <div className="pill gold" style={{ fontSize: 20 }}>NEXT · {roundTitle(view.round + 1, view)} · {view.nextRoundName.toUpperCase()}</div>}
     </>
   );
@@ -691,7 +690,6 @@ function Finale({ view }) {
         })}
       </div>
       <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, marginTop: 'auto' }}>
-        {view.legends.length > 0 && <div className="pc" style={{ fontSize: 30, color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 10 }}><Crown size={32} /> LEGENDS: {view.legends.map((l) => l.name.toUpperCase()).join(', ')}</div>}
         {view.king && <div style={{ fontSize: 22, color: 'var(--ink-2)' }}>Last King standing: {view.king.name} ({view.king.streak} in a row)</div>}
       </div>
     </div>

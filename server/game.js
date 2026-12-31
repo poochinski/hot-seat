@@ -12,12 +12,12 @@ const CROWN_GAMES = new Set(['trivia', 'faceoff']);
 const ROUND_PLAN = [
   {
     name: 'King of the Hill', games: ['trivia'], clock: 'roundMins',
-    rules: [
+    rules: (st) => [
       'Head-to-head Spin Trivia: first to buzz answers out loud',
-      'Win and you stay on the throne',
-      "Lose and you go to the back of your team's line",
-      'Two wins in a row and everyone else votes in silence',
-      'Knock off a King on a streak to collect the bounty',
+      `Every right answer is worth ${POINTS.correct}`,
+      'Win and you stay on the throne until someone beats you',
+      ...(st.voteAt > 0 ? [`${st.voteAt} in a row starts the silent vote, and each win after that pays ${POINTS.climb} more`] : []),
+      'Beat the King and it all starts over',
     ],
   },
   {
@@ -41,8 +41,9 @@ const ROUND_PLAN = [
 ];
 
 const POINTS = {
-  correct: 100, steal: 100, rescue: 50, defense: 50,
-  bountyPer: 50, faceoff: 200, huddleItem: 25, ovy: 100, legend: 250, penalty: -50,
+  correct: 100, rescue: 50,
+  climb: 50, // once the vote is on, each of the King's wins pays this much more than the last
+  faceoff: 200, huddleItem: 25, ovy: 100, penalty: -50,
 };
 
 // HOTSEAT_SPEED speeds every timer up for automated tests (1 = real time).
@@ -58,7 +59,7 @@ const BUZZ_WINDOW_MS = 300;
 const BETWEEN_TURNS = ['reveal', 'result', 'huddleReveal'];
 
 const DEFAULTS = {
-  roundMins: 18, huddleLists: 5, faceoffs: 6, voteAt: 2, legendAt: 5,
+  roundMins: 18, huddleLists: 5, faceoffs: 6, voteAt: 4,
   buzzSecs: 10, answerSecs: 15, stealSecs: 12, rescueSecs: 20,
   voteSecs: 25, huddleSecs: 90, faceoffSecs: 25, deckPickSecs: 15,
   buzzMode: 'auto', // 'auto' = buzzers open after a reading pause, 'host' = the host opens them
@@ -131,7 +132,6 @@ class Game {
     this.cur = null;
     this.result = null;
     this.retry = new Set();
-    this.legends = [];
     this.history = [];
     this.teams.forEach((t) => { t.score = 0; t.lineup = []; });
     this.players.forEach((p) => { p.stats = freshStats(); });
@@ -247,7 +247,7 @@ class Game {
   updateSettings(s) {
     if (!s || typeof s !== 'object') return;
     const allowed = {
-      roundMins: [3, 40], huddleLists: [1, 15], faceoffs: [1, 20], voteAt: [0, 4], legendAt: [3, 8],
+      roundMins: [3, 40], huddleLists: [1, 15], faceoffs: [1, 20], voteAt: [0, 8],
       huddleSecs: [30, 180], faceoffSecs: [20, 90], answerSecs: [5, 30], rescueSecs: [10, 40],
     };
     Object.entries(allowed).forEach(([k, [lo, hi]]) => {
@@ -437,10 +437,17 @@ class Game {
   }
 
   crowdPower() {
-    const s = this.king?.streak || 0;
-    if (s >= 4) return 0.75;
-    if (s >= 3) return 0.6;
+    const past = (this.king?.streak || 0) - this.settings.voteAt; // 0 on the first vote
+    if (past >= 2) return 0.75;
+    if (past === 1) return 0.6;
     return 0.4;
+  }
+
+  // What the King's next right answer is worth: 100 until the vote starts, then 150, 200, 250…
+  // It starts over at 100 with each new King.
+  kingPays() {
+    const past = this.king && this.settings.voteAt > 0 ? this.king.streak - this.settings.voteAt + 1 : 0;
+    return POINTS.correct + POINTS.climb * Math.max(0, past);
   }
 
   voters() {
@@ -671,7 +678,8 @@ class Game {
       res.headline = steal ? `${p.name} steals it` : `${p.name} gets it`;
       res.sub = 'Old vs Young is for points only. The crown does not change.';
     } else {
-      this.award(res, p.team, steal ? POINTS.steal : POINTS.correct, steal ? 'Steal' : 'Correct');
+      const pts = pid === this.king?.pid ? this.kingPays() : POINTS.correct;
+      this.award(res, p.team, pts, (steal ? 'Steal' : 'Correct') + (pts > POINTS.correct ? `, ${this.king.streak + 1} in a row` : ''));
       this.applyCrown(res, pid, loser);
     }
     this.finishTurn(res, 'reveal');
@@ -695,20 +703,7 @@ class Game {
     if (winner === this.king.pid) {
       this.king.streak += 1;
       wp.stats.bestStreak = Math.max(wp.stats.bestStreak, this.king.streak);
-      this.award(res, wp.team, POINTS.defense, 'Throne defense');
       if (loser) this.toBack(loser);
-      if (this.king.streak >= this.settings.legendAt) {
-        this.award(res, wp.team, POINTS.legend, 'Legend bonus');
-        wp.stats.legends += 1;
-        this.legends.push({ pid: winner, name: wp.name, round: this.round });
-        this.removeFromLineups(winner);
-        this.team(wp.team).lineup.push(winner);
-        res.crown = 'legend';
-        res.headline = `${wp.name} is a LEGEND`;
-        res.sub = `${this.settings.legendAt} straight wins. The throne is empty again.`;
-        this.king = null;
-        return;
-      }
       res.crown = 'defend';
       res.headline = res.steal ? `${wp.name} steals it and keeps the crown` : `${wp.name} defends the crown`;
       res.sub = `${this.king.streak} wins in a row.`;
@@ -716,8 +711,6 @@ class Game {
     }
     // the challenger dethrones the king
     const old = this.king;
-    const bounty = old.streak >= 2 ? POINTS.bountyPer * old.streak : 0;
-    if (bounty) this.award(res, wp.team, bounty, `Bounty (${old.streak}-win streak)`);
     this.removeFromLineups(winner);
     if (this.p(old.pid)) {
       this.removeFromLineups(old.pid);
@@ -727,7 +720,7 @@ class Game {
     wp.stats.bestStreak = Math.max(wp.stats.bestStreak, 1);
     res.crown = 'new';
     res.headline = `${wp.name} takes the crown`;
-    res.sub = bounty ? `${this.name(old.pid)}'s ${old.streak}-win streak is over. Bounty collected.` : `${this.name(old.pid)} is off the throne.`;
+    res.sub = old.streak >= 2 ? `${this.name(old.pid)}'s ${old.streak}-win streak is over.` : `${this.name(old.pid)} is off the throne.`;
   }
 
   newResult(kind) { return { kind, headline: '', sub: '', lines: [], crown: null }; }
@@ -1072,7 +1065,7 @@ class Game {
     const v = {
       phase: this.phase, round: this.round, turn: this.turn, mult: this.mult, practice: this.practice || null,
       roundCount: ROUND_PLAN.length, roundEndsAt: this.roundEndsAt,
-      roundName: this.plan?.name || null, roundRules: this.plan?.rules || [],
+      roundName: this.plan?.name || null, roundRules: typeof this.plan?.rules === 'function' ? this.plan.rules(this.settings) : this.plan?.rules || [],
       nextRoundName: ROUND_PLAN[this.round]?.name || null,
       // rounds that run on a count: which turn this is, out of how many
       roundCounter: this.plan?.count ? {
@@ -1084,8 +1077,7 @@ class Game {
       settings: { ...this.settings },
       teams,
       king: this.king ? { ...this.personInfo(this.king.pid), streak: this.king.streak } : null,
-      bounty: this.king && this.king.streak >= 2 ? POINTS.bountyPer * this.king.streak * this.mult : 0,
-      legends: this.legends,
+      kingPays: this.king && (this.plan?.games[0] === 'trivia' || this.practice === 'trivia') ? this.kingPays() * this.mult : null,
       result: this.result,
       awards: this.phase === 'finale' ? this.awards() : null,
       cur: null,
@@ -1201,7 +1193,7 @@ class Game {
 }
 
 function freshStats() {
-  return { correct: 0, wrong: 0, steals: 0, bestStreak: 0, faceoffWins: 0, legends: 0 };
+  return { correct: 0, wrong: 0, steals: 0, bestStreak: 0, faceoffWins: 0 };
 }
 
 module.exports = { Game, DECADES, TOPICS, GAME_LABEL, POINTS, ROUND_PLAN };
