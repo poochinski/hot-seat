@@ -487,6 +487,12 @@ function DeckCard({ d, onEdit }) {
 let itemKey = 0;
 const withKey = (it) => ({ ...it, key: ++itemKey, aliasText: (it.alias || []).join(', ') });
 
+// The word that steers a deck's photo searches (so Turkey finds the bird, Boxer the dog).
+const DECK_WORDS = [[/veg/i, 'vegetable'], [/fruit/i, 'fruit'], [/bug|insect/i, 'insect'], [/animal/i, 'animal'], [/bird/i, 'bird'], [/dog|pupp/i, 'dog'], [/\bcats?\b|kitten/i, 'cat'],
+  [/dessert/i, 'dessert'], [/drink|beverage/i, 'drink'], [/spice|condiment/i, 'spice'], [/brunch|bbq|food|snack/i, 'food'], [/shoe/i, 'shoe'], [/cloth/i, 'clothing'], [/instrument/i, 'instrument'],
+  [/kitchen/i, 'kitchen'], [/sport|olympic/i, 'sport'], [/transport|vehicle/i, 'vehicle'], [/medical/i, 'medical'], [/body/i, 'human'], [/bathroom/i, 'bathroom'], [/tool/i, 'tool'], [/plant|flower/i, 'plant'], [/fish/i, 'fish']];
+const deckWord = (name) => (DECK_WORDS.find(([re]) => re.test(name)) || [])[1] || '';
+
 function DeckForm({ data, initial, onClose }) {
   const live = data.decks.find((d) => String(d.id) === String(initial.id));
   const isNew = initial.id == null;
@@ -499,7 +505,8 @@ function DeckForm({ data, initial, onClose }) {
   const [uploading, setUploading] = useState(null);
   const [picking, setPicking] = useState(null); // item key being given a photo
   const [viewing, setViewing] = useState(null); // item key shown big
-  const [hint, setHint] = useState('');
+  const [typedWord, setTypedWord] = useState(null); // null = use the deck's own word
+  const hint = typedWord ?? deckWord(name);
   const [bulk, setBulk] = useState(null); // 'answers' | 'auto' panel
   const [answersText, setAnswersText] = useState('');
   const stopRef = useRef(false);
@@ -526,6 +533,12 @@ function DeckForm({ data, initial, onClose }) {
   };
 
   // fill cards with the best photo match, one at a time (the server spaces out the requests)
+  const startAll = () => {
+    if (bulk === 'auto') { setBulk(null); return; }
+    if (/^(flags|u\.?s\.? states|geography)$/i.test(name.trim()) && !window.confirm(`This swaps the ${name} pictures for photos of the places. Go ahead?`)) return;
+    setBulk('auto');
+    autoFill();
+  };
   const autoFill = async () => {
     // every card that isn't a real photo yet (3D pictures and empty cards); real photos are kept
     const isPhoto = (it) => it.img && it.img.startsWith('/img/');
@@ -537,7 +550,7 @@ function DeckForm({ data, initial, onClose }) {
     for (let i = 0; i < todo.length; i++) {
       if (stopRef.current) break;
       setUploading(`Finding photo ${i + 1} of ${todo.length}: ${todo[i].n}…`);
-      const res = await emitAck('editor:photoBest', { q: todo[i].n, hint: hint || todo[i].hint });
+      const res = await emitAck('editor:photoBest', { q: todo[i].n, hint });
       if (res.ok) setItem(todo[i].key, { img: res.url, credit: res.credit, e: null, auto: false });
       else {
         misses.push(todo[i].n);
@@ -608,7 +621,7 @@ function DeckForm({ data, initial, onClose }) {
           <label className="ed-check" style={{ alignSelf: 'end', minHeight: 48 }}><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> In the game</label>
         </div>
         <div className="ed-add-row">
-          <button className="btn primary small" disabled={!!uploading} onClick={() => setBulk(bulk === 'auto' ? null : 'auto')}>📷 Find photos for all</button>
+          <button className="btn primary small" disabled={!!uploading} onClick={startAll}>📷 Find photos for all</button>
           <button className="btn small" disabled={!!uploading} onClick={() => setBulk(bulk === 'answers' ? null : 'answers')}>+ Paste answers</button>
           <button className="btn small" disabled={!!uploading} onClick={() => fileRef.current?.click()}>+ Upload pictures</button>
           <button className="btn small" onClick={() => setItems((xs) => [...xs, withKey({ n: '', text: '' })])}>+ Text clue</button>
@@ -625,14 +638,15 @@ function DeckForm({ data, initial, onClose }) {
         )}
         {bulk === 'auto' && (
           <div className="ed-panel">
-            <div className="tiny">Gives every card a real photo, a few seconds a card. Cards that already have a real photo keep it. Not happy? Swap a card with Find photo, or Cancel to keep the deck as it was.</div>
-            <label>Word to add to every search <span className="tiny">(optional: "dog" for dog breeds, "bird" so Turkey isn't the country)</span>
-              <input className="field" maxLength={30} value={hint} onChange={(e) => setHint(e.target.value)} placeholder="dog" />
-            </label>
+            <div className="tiny">Every card gets a real photo, a few seconds each. Cards that already have a real photo keep it. Swap any you don't like, or Cancel to keep the deck as it was.</div>
             <div className="row" style={{ gap: 8 }}>
               {uploading ? <button className="btn red small" onClick={() => { stopRef.current = true; }}>Stop</button>
-                : <button className="btn primary small" onClick={autoFill}>Start</button>}
+                : <button className="btn primary small" onClick={autoFill}>Find the missing photos</button>}
             </div>
+            <details className="tiny">
+              <summary style={{ cursor: 'pointer' }}>Getting the wrong kind of thing?{hint ? ` (searching with "${hint}")` : ''}</summary>
+              <input className="field" style={{ marginTop: 6 }} maxLength={30} value={hint} onChange={(e) => setTypedWord(e.target.value)} placeholder="Optional extra search word" aria-label="Extra search word" />
+            </details>
           </div>
         )}
         <div className="tiny">Text clues show on the TV as written, like "The ______ in the Rye". Uploaded pictures are named after their file, so rename them below.{noPic ? ` ${noPic} card${noPic === 1 ? ' has' : 's have'} no picture yet and won't be saved without one.` : ''}</div>
@@ -711,7 +725,8 @@ function PhotoPicker({ initial, hint, stock = [], onPick, onClose }) {
     if (!text.trim()) return;
     setBusy('Searching…');
     setError('');
-    const res = await emitAck('editor:photoSearch', { q: text, hint });
+    // once you type your own words, search exactly those
+    const res = await emitAck('editor:photoSearch', { q: text, hint: text.trim() === initial.trim() ? hint : '' });
     setBusy('');
     setPreview(null);
     if (res.ok) setResults(res.results); else { setError(res.error); setResults([]); }
@@ -760,7 +775,7 @@ function PhotoPicker({ initial, hint, stock = [], onPick, onClose }) {
             href={`https://www.google.com/search?tbm=isch&tbs=il:cl&q=${encodeURIComponent(q)}`}>Google Images ↗</a>
         </form>
         <div className="tiny" style={{ marginTop: 6 }}>From Google (opens showing reusable pictures): copy the picture, come back here and paste it. Or save it and use Upload on the card.</div>
-        <div className="tiny" style={{ margin: '8px 0' }}>{busy || `Free-to-reuse photos${hint ? `, searching with "${hint}" too` : ''}. Tap a photo to see it big. Not right? Try other words.`}</div>
+        <div className="tiny" style={{ margin: '8px 0' }}>{busy || `Free-to-reuse photos${hint && q.trim() === initial.trim() ? `, searching with "${hint}" too` : ''}. Tap a photo to see it big. Not right? Try other words.`}</div>
         {error && <div className="ed-error" role="alert">{error}</div>}
         <div className="ed-photos">
           {(results || []).map((r) => (

@@ -243,7 +243,10 @@ async function searchPhotos(query, hint = '', { quick = false, auto = false } = 
     const lead = h ? await attempt(() => wikipediaLead(`${q} (${h})`)) : [];
     if (!lead.length) await attempt(() => wikipediaLead(q));
   }
-  if (!(quick && results.length)) await attempt(() => commonsSearch(both, q));
+  if (!(quick && results.length)) {
+    const found = await attempt(() => commonsSearch(both, q));
+    if (h && found.length < (quick ? 1 : 4)) await attempt(() => commonsSearch(q)); // the extra word was too narrow
+  }
   if (results.length < (quick ? 1 : 12)) await attempt(() => openverseSearch(both, q));
   add(stock.filter((r) => !r.exact));
   if (!results.length && errors.some((e) => e.busy)) throw errors.find((e) => e.busy);
