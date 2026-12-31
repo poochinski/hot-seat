@@ -132,7 +132,9 @@ async function searchPhotos(query, hint = '', { quick = false } = {}) {
       const u = normalize(r.thumb);
       if (!u) continue;
       const thumb = u.toString();
-      if (!results.some((x) => x.thumb === thumb)) results.push({ ...r, thumb });
+      // a sharper copy for the big preview (Wikimedia's standard 960px size; the page falls back if it's missing)
+      const large = /\/500px-/.test(thumb) ? thumb.replace('/500px-', '/960px-') : thumb;
+      if (!results.some((x) => x.thumb === thumb)) results.push({ ...r, thumb, large });
     }
   };
   if (h) { try { add(await wikipediaLead(`${q} (${h})`)); } catch (e) { errors.push(e); } }

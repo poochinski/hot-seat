@@ -213,7 +213,8 @@ function TriviaRow({ q, onEdit }) {
 
 function Sheet({ title, children, onClose, wide }) {
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    // Escape closes only the top window (not this one while the photo search or preview is open)
+    const onKey = (e) => e.key === 'Escape' && !document.querySelector('.ed-sheet-wrap.top, .ed-preview') && onClose();
     window.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = ''; };
@@ -666,15 +667,22 @@ function PhotoPicker({ initial, hint, onPick, onClose }) {
   const [results, setResults] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [preview, setPreview] = useState(null); // index of the photo shown big
   const search = async (text = q) => {
     if (!text.trim()) return;
     setBusy('Searching…');
     setError('');
     const res = await emitAck('editor:photoSearch', { q: text, hint });
     setBusy('');
+    setPreview(null);
     if (res.ok) setResults(res.results); else { setError(res.error); setResults([]); }
   };
   useEffect(() => { search(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && !document.querySelector('.ed-preview') && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const pick = async (r) => {
     setBusy('Saving that photo…');
     setError('');
@@ -690,16 +698,64 @@ function PhotoPicker({ initial, hint, onPick, onClose }) {
           <input className="field ed-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="What should it show?" autoFocus />
           <button className="btn primary" type="submit" disabled={!!busy}>Search</button>
         </form>
-        <div className="tiny" style={{ margin: '8px 0' }}>{busy || `From Wikipedia and Wikimedia Commons (free to reuse)${hint ? `, searching with "${hint}" too` : ''}. Tap one to use it. Not right? Try other words.`}</div>
+        <div className="tiny" style={{ margin: '8px 0' }}>{busy || `From Wikipedia and Wikimedia Commons (free to reuse)${hint ? `, searching with "${hint}" too` : ''}. Tap a photo to see it big. Not right? Try other words.`}</div>
         {error && <div className="ed-error" role="alert">{error}</div>}
         <div className="ed-photos">
           {(results || []).map((r) => (
-            <button key={r.thumb} className="ed-photo" onClick={() => !busy && pick(r)} title={r.title}>
+            <button key={r.thumb} className="ed-photo" onClick={() => !busy && setPreview(results.indexOf(r))} title={r.title}>
               <img src={r.thumb} alt={r.title} loading="lazy" />
               <span>{r.source}</span>
             </button>
           ))}
           {results && !results.length && !error && <div className="muted">No photos found. Try different words.</div>}
+        </div>
+      </div>
+      {preview != null && results?.[preview] && (
+        <PhotoPreview
+          r={results[preview]}
+          pos={`${preview + 1} of ${results.length}`}
+          busy={busy}
+          error={error}
+          onPrev={preview > 0 ? () => setPreview(preview - 1) : null}
+          onNext={preview < results.length - 1 ? () => setPreview(preview + 1) : null}
+          onBack={() => setPreview(null)}
+          onUse={() => pick(results[preview])}
+        />
+      )}
+    </div>
+  );
+}
+
+// The chosen photo, big, so it can be checked before it goes in the deck.
+function PhotoPreview({ r, pos, busy, error, onPrev, onNext, onBack, onUse }) {
+  const [src, setSrc] = useState(r.large || r.thumb);
+  useEffect(() => setSrc(r.large || r.thumb), [r]);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'ArrowLeft' && onPrev) onPrev();
+      else if (e.key === 'ArrowRight' && onNext) onNext();
+      else if (e.key === 'Escape') { e.stopPropagation(); onBack(); }
+      else if (e.key === 'Enter' && !busy) onUse();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onPrev, onNext, onBack, onUse, busy]);
+  return (
+    <div className="ed-preview" role="dialog" aria-modal="true" aria-label="Photo preview" onMouseDown={(e) => e.target === e.currentTarget && onBack()}>
+      <div className="ed-preview-img">
+        {onPrev && <button className="ed-preview-arrow left" onClick={onPrev} aria-label="Previous photo">‹</button>}
+        <img src={src} alt={r.title} onError={() => src !== r.thumb && setSrc(r.thumb)} />
+        {onNext && <button className="ed-preview-arrow right" onClick={onNext} aria-label="Next photo">›</button>}
+      </div>
+      <div className="ed-preview-bar">
+        <div className="ed-preview-info">
+          <div className="ed-preview-title">{r.title}</div>
+          <div className="tiny">{pos} · {r.source}{r.credit ? ` · ${r.credit}` : ''}{r.page && <> · <a href={r.page} target="_blank" rel="noreferrer">source</a></>}</div>
+          {error && <div className="ed-error" role="alert" style={{ marginTop: 6 }}>{error}</div>}
+        </div>
+        <div className="ed-preview-buttons">
+          <button className="btn ghost" onClick={onBack}>Back</button>
+          <button className="btn primary" disabled={!!busy} onClick={onUse}>{busy || 'Use this photo'}</button>
         </div>
       </div>
     </div>
