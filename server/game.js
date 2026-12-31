@@ -41,7 +41,7 @@ const ROUND_PLAN = [
 ];
 
 const POINTS = {
-  correct: 100, wrongBuzz: -50, steal: 100, rescue: 50, defense: 50,
+  correct: 100, steal: 100, rescue: 50, defense: 50,
   bountyPer: 50, faceoff: 200, huddleItem: 25, ovy: 100, legend: 250, penalty: -50,
 };
 
@@ -589,9 +589,6 @@ class Game {
       if (correct) return this.duelWin(pid, false);
       if (p) {
         p.stats.wrong += 1;
-        const pts = POINTS.wrongBuzz * this.mult;
-        this.team(p.team).score += pts;
-        (c.penalties = c.penalties || []).push({ team: p.team, pts, label: timeout ? 'Ran out of time' : 'Wrong buzz' });
       }
       if (i >= 0) d.eliminated.push(i);
       d.firstWrong = { pid, idx: i, timeout };
@@ -733,7 +730,7 @@ class Game {
     res.sub = bounty ? `${this.name(old.pid)}'s ${old.streak}-win streak is over. Bounty collected.` : `${this.name(old.pid)} is off the throne.`;
   }
 
-  newResult(kind) { return { kind, headline: '', sub: '', lines: [...(this.cur?.penalties || [])], crown: null }; }
+  newResult(kind) { return { kind, headline: '', sub: '', lines: [], crown: null }; }
 
   award(res, teamId, pts, label) {
     const t = this.team(teamId);
