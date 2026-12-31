@@ -22,6 +22,7 @@ let phase = null;
 let configured = false;
 host.on('view', async (v) => {
   phase = v.phase;
+  if ((v.phase === 'answer' || v.phase === 'steal') && v.deadline && v.serverNow >= v.deadline) host.emit('host:timeUp'); // host calls time
   if (!configured && v.phase === 'lobby' && process.env.QUICK) {
     configured = true;
     host.emit('host:settings', { roundMins: 5, faceoffSecs: 20, huddleSecs: 30 });
@@ -74,7 +75,7 @@ NAMES.slice(0, COUNT).forEach(([name, year], i) => {
       seen.add(k('a'));
       await sleep(2500);
       const opts = [0, 1, 2, 3].filter((x) => !(v.cur.duel.eliminated || []).includes(x));
-      s.emit('player:answer', { idx: rnd(opts) });
+      host.emit('host:answerFor', { idx: rnd(opts) }); // said out loud, the host taps it
     }
     if (v.phase === 'rescue' && !me.teamRescue && !seen.has(k('r'))) {
       seen.add(k('r'));

@@ -70,9 +70,9 @@ io.on('connection', (socket) => {
   // players
   asPlayer('player:join', (pid, { name, birthYear }) => game.join(pid, name, birthYear));
   asPlayer('player:buzz', (pid, { armId, rt }) => game.buzz(pid, armId, rt));
+  // phones only answer in a team rescue; buzz-in answers are spoken and the host taps them
   asPlayer('player:answer', (pid, { idx }) => {
     if (game.phase === 'rescue') game.rescueAnswer(pid, idx);
-    else game.answer(pid, idx);
   });
   asPlayer('player:vote', (pid, { alloc }) => game.castVote(pid, alloc));
   asPlayer('player:voteLock', (pid) => game.lockVote(pid));
@@ -89,6 +89,7 @@ io.on('connection', (socket) => {
   asHost('host:start', () => game.start());
   asHost('host:next', () => game.hostNext());
   asHost('host:answerFor', ({ idx }) => game.hostAnswer(idx));
+  asHost('host:timeUp', () => game.hostTimeUp());
   asHost('host:void', () => game.voidQuestion());
   asHost('host:showQuestion', () => game.showQuestion());
   asHost('host:skipTurn', () => game.skipTurn());

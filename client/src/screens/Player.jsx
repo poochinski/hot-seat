@@ -177,7 +177,7 @@ function InSeat({ view, me, now }) {
   if (p === 'read') return <><Big sub={seatLabel(view, me)}>GET READY…</Big><button className="buzzer" disabled>WAIT</button><div style={{ height: 20 }} /></>;
   if (p === 'buzz') return <Buzzer view={view} me={me} />;
   if (p === 'answer' || p === 'steal') {
-    if (me.mustAnswer) return <Answer view={view} now={now} title={p === 'steal' ? 'STEAL IT!' : 'YOU BUZZED FIRST!'} />;
+    if (me.mustAnswer) return <SayIt view={view} now={now} title={p === 'steal' ? 'STEAL IT!' : 'YOU BUZZED FIRST!'} />;
     const who = c.duel.answerer === opp?.pid ? opp.name : 'They';
     return <Big sub={p === 'answer' ? 'If they miss, you get a steal.' : 'Fingers crossed…'}>{who.toUpperCase()} IS ANSWERING</Big>;
   }
@@ -202,6 +202,27 @@ function Buzzer({ view, me }) {
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 18 }}>
       <div className="pc" style={{ fontSize: 28 }}>{view.cur.duel ? 'BUZZ IF YOU KNOW IT!' : ''}</div>
       <button className="buzzer pulse" onPointerDown={buzz} onClick={(e) => e.preventDefault()}>BUZZ</button>
+    </div>
+  );
+}
+
+// After a buzz the answer is spoken; the host taps it. The phone shows the options for reference only.
+function SayIt({ view, now, title }) {
+  const c = view.cur;
+  const out = c.duel?.eliminated || [];
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, justifyContent: 'center' }}>
+      <div className="pc" style={{ fontSize: 34, textAlign: 'center', color: 'var(--magenta)' }}>{title}</div>
+      <div className="pc" style={{ fontSize: 46, textAlign: 'center', lineHeight: 1 }}>SAY YOUR ANSWER OUT LOUD</div>
+      <div style={{ fontSize: 16, textAlign: 'center', color: 'var(--ink-2)' }}>The host locks it in.</div>
+      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {c.q?.options.map((o, i) => (
+          <div key={i} style={{ fontSize: 18, opacity: out.includes(i) ? 0.35 : 1, textDecoration: out.includes(i) ? 'line-through' : 'none' }}>
+            <b style={{ color: 'var(--cyan)' }}>{'ABCD'[i]}.</b> {o}
+          </div>
+        ))}
+      </div>
+      <Countdown view={view} now={now} />
     </div>
   );
 }

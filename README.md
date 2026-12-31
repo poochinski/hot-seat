@@ -45,7 +45,7 @@ For development, run `npm run dev:server` and `npm run dev:client` (Vite on port
   - **Round 2, Face-Off & Team Huddle:** the reels pick one or the other each turn (never more than two of the same in a row).
   - **Final round:** still to be decided. For now the game ends after Round 2.
 - **The slot machine** picks each turn: GAME · DECADE · TOPIC.
-- **Spin Trivia:** buzzer duel on the two hot-seat phones. Wrong answer = −50 and the other player gets a steal. If both miss or nobody buzzes, each team gets 20 seconds to talk and lock one answer (+50 each if right).
+- **Spin Trivia:** buzzer duel on the two hot-seat phones. Whoever buzzes first says the answer out loud and the host taps it on the iPad (phones don't show answer buttons). The answer clock is for pressure; if it runs out, the host taps what they said or **Out of time**. Wrong answer = −50 and the other player gets a steal. If both miss or nobody buzzes, each team gets 20 seconds to talk and lock one answer (+50 each if right).
 - **Face-Off:** picture naming with a chess clock (45 s each by default). The host taps ✓ or PASS on the iPad. First clock to zero loses. Moves the crown.
 - **Team Huddle:** both teams talk and type a shared "name as many as you can" list. +25 per correct answer. The host can count close answers the game didn't match.
 - **Old vs Young** is switched off for now (the code is still there for a later round).

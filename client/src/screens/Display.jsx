@@ -416,7 +416,7 @@ function Podium({ view, who, side }) {
   let lit = false;
   if (p === 'buzz') { status = 'BUZZERS LIVE'; lit = false; }
   if (p === 'answer' || p === 'steal') {
-    if (d.answerer === who.pid) { status = p === 'steal' ? 'STEAL!' : 'BUZZED'; lit = true; sub = p === 'answer' && d.buzzRt ? `${(d.buzzRt / 1000).toFixed(2)} seconds` : 'answering…'; }
+    if (d.answerer === who.pid) { status = p === 'steal' ? 'STEAL!' : 'BUZZED'; lit = true; sub = p === 'answer' && d.buzzRt ? `${(d.buzzRt / 1000).toFixed(2)}s · say it out loud!` : 'say it out loud!'; }
     else if (d.firstWrong?.pid === who.pid) { status = d.firstWrong.timeout ? 'OUT OF TIME' : 'MISSED'; sub = p === 'steal' ? 'steal chance for the other side' : ''; }
     else { status = 'WAITING'; sub = 'steal if they miss'; }
   }

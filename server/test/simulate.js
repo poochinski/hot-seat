@@ -48,6 +48,7 @@ async function playGame(gameNo) {
   const display = connect('display');
   const stats = { phases: {}, games: {}, turns: 0, crowns: {} };
   let lastPhase = null;
+  let lastView = null;
   let done = null;
   const finished = new Promise((r) => { done = r; });
   const acted = new Set();
@@ -60,9 +61,11 @@ async function playGame(gameNo) {
   host.on('view', async (v) => {
     v.__role = 'host';
     checkInvariants(v);
+    // like a real host: when an answer clock runs out with no answer, call time
+    if ((v.phase === 'answer' || v.phase === 'steal') && v.deadline && v.serverNow >= v.deadline) host.emit('host:timeUp');
     if (v.phase !== lastPhase) {
       stats.phases[v.phase] = (stats.phases[v.phase] || 0) + 1;
-      lastPhase = v.phase;
+      lastPhase = v.phase; lastView = v;
       if (v.phase === 'spin') {
         stats.turns += 1;
         const key2 = `r${v.round}:${v.cur.game}`;
@@ -144,7 +147,8 @@ async function playGame(gameNo) {
         seen.add(k('ans'));
         await sleep(30);
         const opts = [0, 1, 2, 3].filter((i2) => !(v.cur.duel.eliminated || []).includes(i2));
-        s.emit('player:answer', { idx: rnd(opts) });
+        // the player says it out loud; the host taps it (sometimes calls time instead)
+        if (Math.random() < 0.1) host.emit('host:timeUp'); else host.emit('host:answerFor', { idx: rnd(opts) });
       }
       if (v.phase === 'rescue' && !me.teamRescue && !seen.has(k('res')) && Math.random() < 0.5) {
         seen.add(k('res'));
@@ -185,7 +189,7 @@ async function playGame(gameNo) {
     }, 400);
   }, 2500);
 
-  const timeout = setTimeout(() => { fail('game did not finish in time'); done(); }, 120000);
+  const timeout = setTimeout(() => { fail(`game did not finish in time (stuck in ${lastPhase}, answerer ${JSON.stringify(lastView?.cur?.duel?.answerer)}, deadline in ${lastView?.deadline ? lastView.deadline - Date.now() : 'none'} ms)`); done(); }, 120000);
   await finished;
   clearTimeout(timeout);
   console.log('  turns', stats.turns, 'games', JSON.stringify(stats.games), 'crowns', JSON.stringify(stats.crowns));

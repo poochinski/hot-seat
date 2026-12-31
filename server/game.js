@@ -537,7 +537,9 @@ class Game {
     const [winner, rt] = Object.entries(d.buzzes).sort((x, y) => x[1] - y[1])[0];
     d.answerer = winner;
     d.buzzRt = rt;
-    this.setPhase('answer', dur(this.settings.answerSecs * 1000), () => this.answer(winner, -1, true));
+    // answers are spoken; the host taps them. The clock is for pressure only: at zero the
+    // host decides (taps what they said, or "out of time").
+    this.setPhase('answer', dur(this.settings.answerSecs * 1000), () => {});
   }
 
   noBuzz() {
@@ -569,7 +571,7 @@ class Game {
       const other = pid === c.a ? c.b : c.a;
       d.answerer = other;
       d.steal = true;
-      return this.setPhase('steal', dur(this.settings.stealSecs * 1000), () => this.answer(other, -1, true));
+      return this.setPhase('steal', dur(this.settings.stealSecs * 1000), () => {});
     }
     // steal
     if (correct) return this.duelWin(pid, true);
@@ -580,6 +582,10 @@ class Game {
 
   hostAnswer(idx) {
     if ((this.phase === 'answer' || this.phase === 'steal') && this.cur?.duel) this.answer(this.cur.duel.answerer, idx);
+  }
+
+  hostTimeUp() {
+    if ((this.phase === 'answer' || this.phase === 'steal') && this.cur?.duel) this.answer(this.cur.duel.answerer, -1, true);
   }
 
   startRescue() {

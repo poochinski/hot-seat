@@ -256,11 +256,15 @@ function Main({ view, now }) {
       {p === 'buzz' && <><div className="muted">Waiting for a buzz… if nobody buzzes, it goes to a team rescue.</div>{next('NOBODY BUZZED → TEAM RESCUE', '')}</>}
       {(p === 'answer' || p === 'steal') && (
         <>
-          <div className="muted"><b style={{ color: '#fff' }}>{c.duel.answerer === c.a.pid ? c.a.name : c.b.name}</b> {p === 'steal' ? 'can steal.' : 'buzzed in.'} They answer on their phone, or tap what they said out loud:</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 8 }}>
+          <div style={{ fontSize: 20 }}><b>{c.duel.answerer === c.a.pid ? c.a.name : c.b.name}</b> {p === 'steal' ? 'gets the steal.' : 'buzzed in.'} <span className="muted">Tap the answer they say out loud:</span></div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 10 }}>
             {c.q.options.map((o, i) => (
-              <button key={i} className={'btn' + (i === c.q.correct ? ' green' : '')} disabled={c.duel.eliminated.includes(i)} onClick={() => send('host:answerFor', { idx: i })}>{'ABCD'[i]}. {o}</button>
+              <button key={i} className={'btn big' + (i === c.q.correct ? ' green' : '')} style={{ fontSize: 21, textAlign: 'left', justifyContent: 'flex-start' }} disabled={c.duel.eliminated.includes(i)} onClick={() => send('host:answerFor', { idx: i })}>{'ABCD'[i]}. {o}{i === c.q.correct ? '  ✓' : ''}</button>
             ))}
+          </div>
+          <div className="row" style={{ justifyContent: 'space-between', gap: 10 }}>
+            <span className="tiny">The green one is right. The clock doesn't count them wrong on its own; you decide.</span>
+            <button className={'btn small' + (view.deadline && now >= view.deadline ? ' red' : '')} onClick={() => send('host:timeUp')}>Out of time / no answer</button>
           </div>
         </>
       )}
