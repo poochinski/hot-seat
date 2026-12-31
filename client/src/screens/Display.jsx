@@ -92,7 +92,7 @@ function Header({ view, right, middle }) {
   return (
     <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 56, flex: 'none', alignSelf: 'stretch' }}>
       <Logo size={view.phase === 'lobby' ? 46 : 40} />
-      {middle || (view.round > 0 && <RoundPill view={view} />)}
+      {middle || (view.practice ? <div className="pill gold">PRACTICE · SCORES DON'T COUNT</div> : view.round > 0 && <RoundPill view={view} />)}
       <div style={{ minWidth: 160, display: 'flex', justifyContent: 'flex-end' }}>{right}</div>
     </div>
   );

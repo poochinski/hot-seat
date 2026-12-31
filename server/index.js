@@ -98,6 +98,7 @@ io.on('connection', (socket) => {
   asHost('host:foPass', () => game.foPass());
   asHost('host:huddleAccept', ({ team, id }) => game.hostHuddleAccept(team, id));
   asHost('host:adjust', ({ team, delta }) => game.adjust(team, delta));
+  asHost('host:practice', ({ game: g } = {}) => game.startPractice(g));
   asHost('host:endRound', () => game.endRoundSoon());
   asHost('host:endGame', () => game.finale());
   asHost('host:lobby', () => game.backToLobby());

@@ -106,6 +106,7 @@ class Game {
 
   resetPlay() {
     this.clearAll();
+    this.practice = null;
     this.phase = 'lobby';
     this.deadline = null;
     this.round = 0;
@@ -254,6 +255,29 @@ class Game {
     this.setPhase('roundIntro');
   }
 
+  // Practice: the host tries one game (one turn) from the lobby, with whoever has joined.
+  // Nothing counts: afterwards everything resets and the lobby comes back.
+  practiceNeeds(game) {
+    const n = this.players.size;
+    return game === 'huddle' ? n >= 1 : n >= 2;
+  }
+
+  startPractice(game) {
+    if (this.phase !== 'lobby' || !['trivia', 'faceoff', 'huddle'].includes(game) || !this.practiceNeeds(game)) return;
+    // with only a couple of people joined, make sure both teams have someone
+    if (game !== 'huddle' && (!this.members('A').length || !this.members('B').length)) this.autoBalance();
+    this.resetPlay();
+    this.teams.forEach((t) => { t.lineup = shuffle(this.members(t.id).map((p) => p.pid)); });
+    this.practice = game;
+    this.bag = [game];
+    this.nextTurn();
+  }
+
+  endPractice() {
+    this.resetPlay();
+    this.setPhase('lobby');
+  }
+
   // The host starts the round from its title card; the round clock starts now.
   startRound() {
     if (this.phase !== 'roundIntro') return;
@@ -290,6 +314,7 @@ class Game {
   nextTurn() {
     this.clearAll();
     this.result = null;
+    if (this.practice && this.turn > 0) return this.endPractice();
     if (this.turn > 0 && this.roundEndsAt && Date.now() >= this.roundEndsAt) return this.endRound();
     this.turn += 1;
     if (!this.bag.length) this.bag = this.buildBag();
@@ -988,7 +1013,7 @@ class Game {
       members: this.members(t.id).map((p) => ({ ...this.personInfo(p.pid), ...(isHost ? { birthYear: p.birthYear } : {}) })),
     }));
     const v = {
-      phase: this.phase, round: this.round, turn: this.turn, mult: this.mult,
+      phase: this.phase, round: this.round, turn: this.turn, mult: this.mult, practice: this.practice || null,
       roundCount: ROUND_PLAN.length, roundEndsAt: this.roundEndsAt,
       roundName: this.plan?.name || null, roundRules: this.plan?.rules || [],
       nextRoundName: ROUND_PLAN[this.round]?.name || null,

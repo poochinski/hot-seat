@@ -21,6 +21,7 @@ export default function Host() {
         <div className="row" style={{ gap: 14 }}>
           <div className="pc" style={{ fontSize: 30 }}>HOT SEAT · HOST</div>
           <span className="pill dark" style={{ fontSize: 14 }}>{PHASE_LABEL[view.phase] || view.phase}{secs !== null ? ` · ${secs}s` : ''}</span>
+          {view.practice && <span className="pill gold" style={{ fontSize: 12, padding: '4px 10px' }}>Practice · scores don't count</span>}
           {view.round > 0 && <span className="tiny">Round {view.round} · {view.roundName}{timeLeft(view, now) ? ` · ${timeLeft(view, now).toLowerCase()}` : ''}</span>}
         </div>
         <div className="row">
@@ -34,6 +35,36 @@ export default function Host() {
 }
 
 // ─── lobby ───────────────────────────────────────────────────────────────────
+const PRACTICE = [
+  { game: 'trivia', label: 'Spin Trivia', need: 2, desc: 'One buzzer duel' },
+  { game: 'faceoff', label: 'Face-Off', need: 2, desc: 'Pick a deck, beat the clock' },
+  { game: 'huddle', label: 'Team Huddle', need: 1, desc: 'Teams type a list' },
+];
+
+// Try one game outside the real game: one turn with whoever has joined, then back to the lobby.
+function Practice({ players }) {
+  return (
+    <div className="card" style={{ borderColor: 'var(--gold)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <div className="pc" style={{ fontSize: 22, color: 'var(--gold)' }}>TRY A GAME</div>
+        <span className="tiny">One turn for practice. Scores don't count; it comes back here after.</span>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
+        {PRACTICE.map((p) => {
+          const ok = players.length >= p.need;
+          return (
+            <button key={p.game} className="btn" disabled={!ok} onClick={() => send('host:practice', { game: p.game })} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+              <span>{p.label}</span>
+              <span className="tiny" style={{ fontWeight: 500 }}>{ok ? p.desc : `Needs ${p.need} ${p.need === 1 ? 'player' : 'players'}`}</span>
+            </button>
+          );
+        })}
+      </div>
+      {players.length >= 2 && <div className="tiny">If everyone is on one team, practice splits them up first.</div>}
+    </div>
+  );
+}
+
 function Lobby({ view }) {
   const s = view.settings;
   const players = view.players || [];
@@ -80,6 +111,7 @@ function Lobby({ view }) {
           ))}
         </div>
         <div className="tiny">Players join at <b style={{ color: '#fff' }}>{window.location.origin.replace(/^https?:\/\//, '')}/play</b> or by scanning the QR code on the TV.</div>
+        <Practice players={players} />
       </div>
 
       <div className="card" style={{ flex: '1 1 320px', display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -248,7 +280,7 @@ function Main({ view, now }) {
           <div className="pc" style={{ fontSize: 30 }}>{view.result.headline}</div>
           <div className="muted">{view.result.sub}</div>
           <div className="row">{view.result.lines.map((l, i) => <span key={i} className="pill dark" style={{ fontSize: 13 }}>{l.pts > 0 ? '+' : ''}{l.pts} {view.teams.find((t) => t.id === l.team)?.name} · {l.label}</span>)}</div>
-          {next(view.roundEndsAt && now >= view.roundEndsAt ? (view.round >= view.roundCount ? 'SEE THE FINAL RESULTS ▶' : 'END OF ROUND ▶') : 'NEXT TURN ▶')}
+          {next(view.practice ? 'DONE, BACK TO THE LOBBY ▶' : view.roundEndsAt && now >= view.roundEndsAt ? (view.round >= view.roundCount ? 'SEE THE FINAL RESULTS ▶' : 'END OF ROUND ▶') : 'NEXT TURN ▶')}
         </>
       )}
     </div>

@@ -55,6 +55,8 @@ For development, run `npm run dev:server` and `npm run dev:client` (Vite on port
 
 ## Host tips
 
+- **Try a game:** in the lobby, the host can practice Spin Trivia, Face-Off or Team Huddle on its own (one turn, with whoever has joined, even just two people). Scores don't count, and it comes straight back to the lobby after.
+
 - After each spin the TV holds on the result ("Question coming up…") while the iPad shows the question and answer. Nothing appears on the TV or phones until the host taps **Show the question** (or **Start the huddle**). **Different question** swaps it before anyone sees it.
 - Setting **Buzzers open**: *After a pause* opens them automatically once the question has been up for a few seconds; *When I tap* waits for the host, so you can read the question out loud first.
 - Phones keep their seat if they lock or lose Wi-Fi. They rejoin by opening the page again.
