@@ -327,20 +327,20 @@ function FaceOffControls({ view, now }) {
       </div>
       {ready ? <div className="pc" style={{ fontSize: 26 }}>Starting… {active.name} goes first</div> : (
         <>
-          <div className="tiny">{active.name} is up. The picture is:</div>
+          <div className="tiny">{active.name} is up. Picture {f.num} of {f.total}:</div>
           <div className="row" style={{ gap: 14 }}>
             <FoPicture fo={f} size={96} textWidth={230} />
             <div>
               <div className="pc" style={{ fontSize: 44, lineHeight: 1 }}>{(f.name || '').toUpperCase()}</div>
               {f.alias?.length > 0 && <div className="tiny">Also OK: {f.alias.join(', ')}</div>}
-              <div className="tiny">Next: {f.next}</div>
+              <div className="tiny">{f.next ? `Next: ${f.next}` : 'Last picture! Most time left wins.'}</div>
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
             <button className="btn green big" style={{ minHeight: 110, fontSize: 34 }} disabled={f.passing} onClick={() => send('host:foCorrect')}>✓ CORRECT</button>
             <button className="btn red big" style={{ minHeight: 110, fontSize: 28 }} disabled={f.passing} onClick={() => send('host:foPass')}>PASS</button>
           </div>
-          <div className="tiny">Correct switches the clock to the other player. Pass shows the answer for 3 seconds while their clock keeps running.</div>
+          <div className="tiny">Correct switches the clock to the other player. Pass shows the answer for 3 seconds while their clock keeps running. If the pictures run out, whoever has more time left wins.</div>
         </>
       )}
     </div>

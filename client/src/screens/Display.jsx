@@ -518,7 +518,7 @@ function FaceOff({ view, now }) {
   const activeName = f.active === c.a.pid ? c.a.name : c.b.name;
   return (
     <div style={{ position: 'absolute', inset: 0, padding: '22px 32px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <Header view={view} middle={<div style={{ display: 'flex', gap: 10 }}><Chip strong>FACE-OFF</Chip><Chip>{f.deckName.toUpperCase()}</Chip></div>}
+      <Header view={view} middle={<div style={{ display: 'flex', gap: 10 }}><Chip strong>FACE-OFF</Chip><Chip>{f.deckName.toUpperCase()}</Chip>{!ready && <Chip>{f.num} OF {f.total}</Chip>}</div>}
         right={<div className="pill quiet"><span className="dot" style={{ background: '#fff' }} />SAY IT OUT LOUD</div>} />
       <div style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24 }}>
         {side(c.a)}
@@ -542,7 +542,7 @@ function FaceOff({ view, now }) {
         </div>
         {side(c.b)}
       </div>
-      <LowerThird tab="FACE-OFF" main="NAME IT, THE CLOCK SWITCHES · FIRST TO ZERO LOSES" right={<KingTag view={view} />} />
+      <LowerThird tab="FACE-OFF" main="NAME IT, THE CLOCK SWITCHES · HIT ZERO AND YOU LOSE" right={<KingTag view={view} />} />
     </div>
   );
 }

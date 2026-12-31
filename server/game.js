@@ -809,8 +809,22 @@ class Game {
     if (f.passUntil && Date.now() >= f.passUntil) {
       f.passUntil = null;
       f.idx += 1;
+      if (f.idx >= f.items.length) this.safe(() => this.foOutOfPictures());
       this.changed();
     }
+  }
+
+  // Every picture has been used and both clocks still have time: more time left wins.
+  foOutOfPictures() {
+    const c = this.cur;
+    const f = c.fo;
+    const left = { [c.a]: this.foRemaining(c.a), [c.b]: this.foRemaining(c.b) };
+    if (left[f.active] <= 0) return this.foEnd(f.active);
+    f.clocks = left;
+    // a dead heat goes to the King if one is playing, otherwise to a coin flip
+    const winner = left[c.a] !== left[c.b] ? (left[c.a] > left[c.b] ? c.a : c.b)
+      : [c.a, c.b].includes(this.king?.pid) ? this.king.pid : pick([c.a, c.b]);
+    this.foEnd(winner === c.a ? c.b : c.a, true);
   }
 
   foCorrect() {
@@ -821,8 +835,12 @@ class Game {
     const now = Date.now();
     f.clocks[f.active] -= (now - f.runningSince) * SPEED;
     f.counts[f.active] += 1;
-    f.runningSince = now;
     f.idx += 1;
+    if (f.idx >= f.items.length) {
+      f.runningSince = null;
+      return this.foOutOfPictures();
+    }
+    f.runningSince = now;
     f.active = f.active === c.a ? c.b : c.a;
   }
 
@@ -833,12 +851,13 @@ class Game {
     f.passUntil = Date.now() + dur(PASS_MS);
   }
 
-  foEnd(loser) {
+  foEnd(loser, outOfPictures = false) {
     if (this.phase !== 'faceoff') return;
     this.clear('foTick');
     const c = this.cur;
     const f = c.fo;
-    f.clocks[loser] = 0;
+    if (!outOfPictures) f.clocks[loser] = 0;
+    f.idx = Math.min(f.idx, f.items.length - 1);
     f.runningSince = null;
     f.passUntil = null;
     const winner = loser === c.a ? c.b : c.a;
@@ -849,7 +868,10 @@ class Game {
       wp.stats.faceoffWins += 1;
       this.award(res, wp.team, POINTS.faceoff, 'Face-Off win');
       this.applyCrown(res, winner, loser);
-      res.sub = `${this.name(loser)} ran out of time. ` + res.sub;
+      const secs = (pid) => (Math.max(0, f.clocks[pid]) / 1000).toFixed(1);
+      res.sub = (outOfPictures
+        ? `Out of pictures! ${this.name(winner)} had ${secs(winner)}s left, ${this.name(loser)} had ${secs(loser)}s. `
+        : `${this.name(loser)} ran out of time. `) + res.sub;
     }
     this.finishTurn(res, 'result');
   }
@@ -1076,15 +1098,15 @@ class Game {
       if (c.fo) {
         const f = c.fo;
         const item = f.items[f.idx % f.items.length];
-        const upNext = f.items[(f.idx + 1) % f.items.length];
+        const upNext = f.items[f.idx + 1] || null;
         cv.fo = {
           deckName: f.deckName, emoji: item.e || null, img: item.img || null, text: item.text || null,
-          nextImg: upNext.img || null, active: f.active, counts: f.counts,
+          nextImg: upNext?.img || null, num: f.idx + 1, total: f.items.length, active: f.active, counts: f.counts,
           clocks: { [c.a]: Math.max(0, this.foRemaining(c.a)), [c.b]: Math.max(0, this.foRemaining(c.b)) },
           running: this.phase === 'faceoff', passing: !!f.passUntil, speed: SPEED,
           name: isHost || f.passUntil || this.phase === 'result' ? item.n : null,
           alias: isHost ? item.alias || [] : null,
-          next: isHost ? f.items[(f.idx + 1) % f.items.length].n : null,
+          next: isHost ? upNext?.n || null : null,
         };
       }
       if (c.huddle) {
