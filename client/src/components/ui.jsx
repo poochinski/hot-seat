@@ -82,7 +82,7 @@ export function TeamPanel({ view, teamId, width = 220 }) {
     <div className="glass" style={{ width, flex: 'none', borderColor: t.color, overflow: 'hidden', boxShadow: `0 0 30px ${t.color}40` }}>
       <div style={{ height: 6, background: t.color }} />
       <div style={{ padding: '10px 18px 16px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div className="label" style={{ color: tint }}>Team</div>
+        {!/^team\b/i.test(t.name) && <div className="label" style={{ color: tint }}>Team</div>}
         <div className="pc" style={{ fontSize: t.name.length > 10 ? 28 : 34, lineHeight: 1, overflowWrap: 'anywhere' }}>{t.name.toUpperCase()}</div>
         <div className="pc" style={{ fontSize: 62, lineHeight: 0.95 }}>{fmt(t.score)}</div>
         <div style={{ height: 1.5, background: `${tint}55`, margin: '8px 0 4px' }} />

@@ -151,7 +151,7 @@ function TeamName({ team }) {
     <div className="row" style={{ gap: 8 }}>
       <span className="dot" style={{ background: team.color, width: 14, height: 14 }} />
       <input className="field" style={{ minHeight: 40, fontSize: 18, padding: '6px 10px', flex: 1 }} value={name} maxLength={16}
-        onChange={(e) => setName(e.target.value)} onBlur={() => send('host:renameTeam', { team: team.id, name })} aria-label="Team name" />
+        onChange={(e) => setName(e.target.value)} onFocus={(e) => e.target.select()} onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }} onBlur={() => send('host:renameTeam', { team: team.id, name })} enterKeyHint="done" aria-label={`Name for ${team.name}`} />
     </div>
   );
 }
@@ -452,6 +452,8 @@ function Tools({ view }) {
         {[-100, -50, 50, 100].map((d) => <button key={d} className="btn small" onClick={() => send('host:adjust', { team, delta: d })}>{d > 0 ? '+' : ''}{d}</button>)}
       </div>
       <div className="tiny">Score fixes and the −50 blurt penalty go to the selected team.</div>
+      <div className="tiny" style={{ marginTop: 4 }}>Team names. Tap one to change it:</div>
+      {view.teams.map((t) => <TeamName key={t.id} team={t} />)}
       <button className="btn small" disabled={!view.roundEndsAt && !view.roundCounter?.num} onClick={() => { if (window.confirm('End this round after the current turn?')) send('host:endRound'); }}>End the round after this turn</button>
       <button className="btn small" onClick={() => { if (window.confirm('End the game now and show the final scores?')) send('host:endGame'); }}>End game now</button>
       <button className="btn small red" onClick={() => { if (window.confirm('Go back to the lobby? Scores reset, players stay.')) send('host:lobby'); }}>Back to lobby</button>

@@ -32,7 +32,7 @@ export default function Player() {
           <span className="dot" style={{ background: team.color, width: 14, height: 14 }} />
           <div>
             <div style={{ fontWeight: 700, fontSize: 18 }}>{me.name}</div>
-            <div className="tiny" style={{ color: teamTint(team.color) }}>Team {team.name}</div>
+            <div className="tiny" style={{ color: teamTint(team.color) }}>{/^team\b/i.test(team.name) ? '' : 'Team '}{team.name}</div>
           </div>
         </div>
         <div className="pc" style={{ fontSize: 22, textAlign: 'right' }}>

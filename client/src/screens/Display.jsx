@@ -227,7 +227,7 @@ function Lobby({ view }) {
               <div style={{ padding: '14px 20px', display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                   <div className="pc" style={{ fontSize: 42 }}>{t.name.toUpperCase()}</div>
-                  <div className="label" style={{ color: teamTint(t.color) }}>{t.members.length} players</div>
+                  <div className="label" style={{ color: teamTint(t.color) }}>{t.members.length} {t.members.length === 1 ? 'player' : 'players'}</div>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                   {t.members.map((m) => (
@@ -669,7 +669,7 @@ function Finale({ view }) {
     <div style={{ position: 'absolute', inset: 0, padding: '22px 32px 28px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20 }}>
       <Confetti />
       <Header view={view} middle={<div className="pill gold">FINAL SCORE</div>} />
-      <div className="pc pop" style={{ position: 'relative', fontSize: 104, lineHeight: 1, textShadow: `0 0 40px ${tie ? '#fff' : winner.color}` }}>{tie ? "IT'S A TIE!" : `${winner.name.toUpperCase()} WIN!`}</div>
+      <div className="pc pop" style={{ position: 'relative', fontSize: 104, lineHeight: 1, textShadow: `0 0 40px ${tie ? '#fff' : winner.color}` }}>{tie ? "IT'S A TIE!" : `${winner.name.toUpperCase()} ${/s$/i.test(winner.name) ? 'WIN' : 'WINS'}!`}</div>
       <div style={{ position: 'relative', display: 'flex', gap: 30 }}>
         {view.teams.map((t) => (
           <div key={t.id} className="glass" style={{ width: 300, padding: '14px 20px', textAlign: 'center', borderColor: t.color, boxShadow: t.id === winner.id && !tie ? `0 0 40px ${t.color}` : 'none' }}>

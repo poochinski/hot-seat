@@ -70,9 +70,12 @@ const DEFAULTS = {
 };
 
 const TEAM_DEFAULTS = [
-  { id: 'A', name: 'Fireworks', color: '#FF3EC8' },
-  { id: 'B', name: 'Countdown', color: '#3DE1FF' },
+  { id: 'A', name: 'Team One', color: '#FF3EC8' },
+  { id: 'B', name: 'Team Two', color: '#3DE1FF' },
 ];
+
+// "Team One wins", but "The Smiths win"
+const verb = (name, word) => `${name} ${/s$/i.test(name) ? word : word + 's'}`;
 
 function rid() { return Math.random().toString(36).slice(2, 10); }
 function shuffle(arr) {
@@ -739,7 +742,7 @@ class Game {
       if (d.rescue[tid] && d.rescue[tid].idx === c.q.correct) this.award(res, tid, POINTS.rescue, 'Team rescue');
     });
     const rescued = ['A', 'B'].filter((tid) => d.rescue[tid] && d.rescue[tid].idx === c.q.correct);
-    res.headline = rescued.length ? (rescued.length === 2 ? 'Both teams rescue it' : `${this.team(rescued[0]).name} rescue it`) : 'Nobody got it';
+    res.headline = rescued.length ? (rescued.length === 2 ? 'Both teams rescue it' : `${verb(this.team(rescued[0]).name, 'rescue')} it`) : 'Nobody got it';
     if (CROWN_GAMES.has(c.game)) {
       this.deadBall();
       res.sub = this.king ? `${this.name(this.king.pid)} keeps the crown. The streak stays at ${this.king.streak}.` : 'The throne stays empty.';
@@ -793,7 +796,7 @@ class Game {
       wp.stats.bestStreak = Math.max(wp.stats.bestStreak, 1);
       res.crown = 'take';
       res.headline = res.steal ? `${wp.name} steals the empty throne` : `${wp.name} takes the empty throne`;
-      res.sub = `${this.team(wp.team).name} now hold the crown.`;
+      res.sub = `${verb(this.team(wp.team).name, 'hold')} the crown now.`;
       return;
     }
     if (winner === this.king.pid) {
@@ -1076,7 +1079,7 @@ class Game {
     res.extras = { A: got.A.extras, B: got.B.extras };
     res.counts = { A: got.A.count, B: got.B.count };
     const [a, b] = [got.A.count, got.B.count];
-    res.headline = a === b ? `Tied at ${a}` : `${this.team(a > b ? 'A' : 'B').name} win the huddle`;
+    res.headline = a === b ? `Tied at ${a}` : `${verb(this.team(a > b ? 'A' : 'B').name, 'win')} the huddle`;
     res.sub = `${this.team('A').name} ${a} · ${this.team('B').name} ${b}. The crown does not change.`;
     this.finishTurn(res, 'huddleReveal');
   }
