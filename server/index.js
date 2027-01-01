@@ -101,6 +101,7 @@ io.on('connection', (socket) => {
   asHost('host:showQuestion', () => game.showQuestion());
   asHost('host:skipTurn', () => game.skipTurn());
   asHost('host:swapChallenger', () => game.swapChallenger());
+  asHost('host:spin', () => game.hostSpin());
   asHost('host:respinDeck', () => game.respinDeck());
   asHost('host:foCorrect', () => game.foCorrect());
   asHost('host:foPass', () => game.foPass());

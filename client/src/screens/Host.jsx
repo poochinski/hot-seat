@@ -4,7 +4,7 @@ import { Crown, fmt, FoPicture, DeckIcon } from '../components/ui';
 import { timeLeft, roundOver, roundTitle, roundLength } from './Display';
 
 const PHASE_LABEL = {
-  lobby: 'Lobby', roundIntro: 'Round title card', vote: 'Silent team vote', spin: 'Spinning the wheels', ovy: 'Old vs Young intro', read: 'Reading the question',
+  lobby: 'Lobby', roundIntro: 'Round title card', vote: 'Silent team vote', preSpin: 'Ready to spin', spin: 'Spinning the wheels', ovy: 'Old vs Young intro', read: 'Reading the question',
   ready: 'Waiting for you to show it', buzz: 'Buzzers are live', answer: 'Answering', steal: 'Steal chance', rescue: 'Team rescue', reveal: 'Answer revealed',
   deck: 'Spinning for a deck', deckReady: 'Deck is ready', foReady: 'Face-Off starting', faceoff: 'Face-Off', result: 'Result', huddle: 'Team Huddle',
   huddleReview: 'Check the huddle answers', huddleReveal: 'Huddle results', standings: 'End of round', finale: 'Game over',
@@ -248,6 +248,12 @@ function Main({ view, now }) {
           {next('CLOSE THE VOTE NOW', '')}
         </>
       )}
+      {p === 'preSpin' && (
+        <>
+          <div className="muted">{c.game === 'faceoff' ? 'The slot machine is on the TV. Spin it to pick the deck.' : c.vote ? 'The votes are in and the picked slices are growing on the TV.' : 'The wheels are on the TV, waiting for you.'}</div>
+          <button className="btn big primary" style={{ fontSize: 30, minHeight: 92 }} onClick={() => send('host:spin')}>{c.game === 'faceoff' ? 'SPIN FOR A DECK ▶' : 'SPIN THE WHEELS ▶'}</button>
+        </>
+      )}
       {(p === 'spin' || p === 'ovy') && <div className="muted">The wheels are spinning. Here's what's coming up. It stays off the TV until you show it.</div>}
       {c.huddle && (p === 'spin' || p === 'ready') && (
         <div style={{ background: 'rgba(5,8,32,.6)', borderRadius: 12, padding: 12 }}>
@@ -433,7 +439,7 @@ function Tools({ view }) {
   const [team, setTeam] = useState('A');
   const c = view.cur;
   const canVoid = c?.q && ['ready', 'read', 'buzz', 'answer', 'steal', 'rescue'].includes(view.phase);
-  const canSwap = c?.isCrownGame && view.king && ['vote', 'spin', 'ready', 'read', 'deck', 'deckReady'].includes(view.phase);
+  const canSwap = c?.isCrownGame && view.king && ['vote', 'preSpin', 'spin', 'ready', 'read', 'deck', 'deckReady'].includes(view.phase);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <button className="btn small" disabled={!canVoid} onClick={() => send('host:void')}>New question (same players)</button>

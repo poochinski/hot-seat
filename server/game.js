@@ -51,7 +51,8 @@ const SPEED = Math.max(1, Number(process.env.HOTSEAT_SPEED || 1));
 const dur = (ms) => Math.round(ms / SPEED);
 
 const SPIN_MS = 5800; // the wheels land by ~4.3s, then the result stays up for a moment
-const GROW_MS = 1700; // after a vote, the voted slices grow before the wheels spin
+const GROW_MS = 1500; // after a vote, the voted slices grow before the wheels can spin
+const TAP_GUARD_MS = 500; // a double tap on the button before this one can't start the spin
 const DECK_SPIN_MS = 4600;
 const WHEEL = { decades: 5, topics: 4 }; // slices on each wheel
 const OVY_INTRO_MS = 5500;
@@ -343,7 +344,7 @@ class Game {
     if (this.roundEndsAt) this.roundEndsAt = Date.now();
     else this.roundTarget = Math.max(1, this.roundDone + (between ? 0 : 1));
     if (between) return;
-    if (['spin', 'ready', 'vote', 'deck', 'deckReady'].includes(this.phase)) this.endRound();
+    if (['preSpin', 'spin', 'ready', 'vote', 'deck', 'deckReady'].includes(this.phase)) this.endRound();
   }
 
   roundOver() {
@@ -378,14 +379,11 @@ class Game {
     this.cur.kingAtStart = this.king ? { ...this.king } : null;
 
     // Face-Off spins a slot machine of picture decks instead of the wheels
-    if (game === 'faceoff') return this.startDeckSpin();
+    if (game === 'faceoff') { this.setupDeckSpin(); return this.waitToSpin(); }
     if (this.king && this.settings.voteAt > 0 && this.king.streak >= this.settings.voteAt) return this.startVote();
     this.voted = undefined; // no vote this time, so nothing is held over
-    const combos = this.availableCombos();
-    this.cur.wheels = this.buildWheels(combos);
-    const combo = this.spinWheels(this.cur.wheels, combos);
-    this.useQuestion(combo.decade, combo.topic);
-    this.startSpin();
+    this.cur.wheels = this.buildWheels(this.availableCombos());
+    this.waitToSpin();
   }
 
   nextRound() {
@@ -582,17 +580,41 @@ class Game {
       decades: top(w.decades, d.share, WHEEL.decades - 2), topics: top(w.topics, t.share, WHEEL.topics - 2),
       dropD: held.decades.filter(unvoted(w.decades, d.share)), dropT: held.topics.filter(unvoted(w.topics, t.share)),
     };
-    const combo = this.spinWheels(w, this.availableCombos());
+    this.waitToSpin(GROW_MS);
+  }
+
+  // ─── spin ───────────────────────────────────────────────────────────────────
+  // The wheels (or the deck slot machine) sit still on the TV until the host taps Spin.
+  waitToSpin(growMs = 0) {
+    this.cur.waitFrom = Date.now();
+    this.cur.growUntil = Date.now() + dur(growMs);
+    this.setPhase('preSpin');
+  }
+
+  hostSpin() {
+    if (this.phase !== 'preSpin' || this.timers.phase) return;
+    const c = this.cur;
+    if (Date.now() - c.waitFrom < dur(TAP_GUARD_MS)) return;
+    // tapped while the voted slices are still growing: let them finish, then go
+    const left = c.growUntil - Date.now();
+    if (left > 0) { this.timers.phase = setTimeout(() => this.safe(() => { this.clear('phase'); this.spinNow(); }), left); return; }
+    this.spinNow();
+  }
+
+  spinNow() {
+    const c = this.cur;
+    if (c.game === 'faceoff') return this.spinDeck();
+    if (c.game === 'huddle') return this.spinHuddle();
+    const combo = this.spinWheels(c.wheels, this.availableCombos());
     this.useQuestion(combo.decade, combo.topic);
     this.startSpin();
   }
 
-  // ─── spin ───────────────────────────────────────────────────────────────────
   startSpin() {
     const c = this.cur;
     c.spin = { id: rid(), game: c.game, decade: c.decade, topic: c.topic };
     if (!c.wheels) c.wheels = { decades: DECADES, topics: TOPICS, decadeW: null, topicW: null };
-    this.setPhase('spin', dur(SPIN_MS + (c.vote ? GROW_MS : 0)), () => this.afterSpin());
+    this.setPhase('spin', dur(SPIN_MS), () => this.afterSpin());
   }
 
   afterSpin() {
@@ -845,7 +867,7 @@ class Game {
 
   // ─── Face-Off ───────────────────────────────────────────────────────────────
   // A slot machine of deck names lands on the one they play. The challenger goes first.
-  startDeckSpin() {
+  setupDeckSpin() {
     const decks = bank.activeDecks();
     // a deck only comes back once nearly all of them have been played
     let fresh = decks.filter((d) => !this.usedDecks.includes(d.id));
@@ -855,13 +877,17 @@ class Game {
     }
     const deck = pick(fresh.length ? fresh : decks);
     this.usedDecks.push(deck.id);
-    const c = this.cur;
-    c.deckSpin = { id: rid(), deck: deck.id, reel: shuffle([deck.id, ...shuffle(decks.filter((d) => d.id !== deck.id).map((d) => d.id)).slice(0, 11)]) };
+    this.cur.deckSpin = { id: rid(), deck: deck.id, reel: shuffle([deck.id, ...shuffle(decks.filter((d) => d.id !== deck.id).map((d) => d.id)).slice(0, 11)]) };
+  }
+
+  spinDeck() {
     this.setPhase('deck', dur(DECK_SPIN_MS), () => this.setPhase('deckReady'));
   }
 
   respinDeck() {
-    if (this.phase === 'deckReady') this.startDeckSpin();
+    if (this.phase !== 'deckReady') return;
+    this.setupDeckSpin();
+    this.spinDeck();
   }
 
   // The deck has landed and the host starts the match.
@@ -970,14 +996,23 @@ class Game {
   }
 
   // ─── Team Huddle ────────────────────────────────────────────────────────────
-  setupHuddle() {
+  huddlePool() {
     const all = bank.activeHuddle();
-    let pool = all.filter((h) => !this.usedH.has(h.id));
-    if (!pool.length) { this.usedH.clear(); pool = all; }
+    const pool = all.filter((h) => !this.usedH.has(h.id));
+    if (pool.length) return pool;
+    this.usedH.clear();
+    return all;
+  }
+
+  setupHuddle() {
+    this.cur.wheels = this.buildWheels(this.huddlePool().map((h) => ({ decade: h.d, topic: h.t })));
+    this.waitToSpin();
+  }
+
+  spinHuddle() {
     const c = this.cur;
-    const combos = pool.map((h) => ({ decade: h.d, topic: h.t }));
-    c.wheels = this.buildWheels(combos);
-    const combo = this.spinWheels(c.wheels, combos);
+    const pool = this.huddlePool();
+    const combo = this.spinWheels(c.wheels, pool.map((h) => ({ decade: h.d, topic: h.t })));
     const h = pick(pool.filter((x) => x.d === combo.decade && x.t === combo.topic));
     this.usedH.add(h.id);
     c.decade = h.d;
@@ -1052,6 +1087,7 @@ class Game {
       case 'read': return this.openBuzz();
       case 'buzz': return this.noBuzz();
       case 'vote': return this.closeVote();
+      case 'preSpin': return this.hostSpin();
       case 'deck': case 'deckReady': return this.startFaceOff();
       case 'spin': return this.afterSpin();
       case 'ovy': return this.setPhase('ready');
@@ -1079,7 +1115,7 @@ class Game {
   swapChallenger() {
     const c = this.cur;
     if (!c || !CROWN_GAMES.has(c.game) || !this.king) return;
-    if (!['vote', 'spin', 'ready', 'read', 'deck', 'deckReady'].includes(this.phase)) return;
+    if (!['vote', 'preSpin', 'spin', 'ready', 'read', 'deck', 'deckReady'].includes(this.phase)) return;
     const teamId = this.other(this.king.team);
     const t = this.team(teamId);
     if (t.lineup.filter((x) => this.p(x)).length < 2) return;
@@ -1189,7 +1225,7 @@ class Game {
       if (c.wheels) cv.wheels = c.wheels;
       if (c.deckSpin) {
         const info = (id) => { const d = bank.findDeck(id) || { name: 'Pictures', icon: null }; return { id, name: d.name, icon: d.icon || null }; };
-        cv.deckSpin = { id: c.deckSpin.id, items: c.deckSpin.reel.map(info), idx: c.deckSpin.reel.indexOf(c.deckSpin.deck) };
+        cv.deckSpin = { id: c.deckSpin.id, items: c.deckSpin.reel.map(info), idx: this.phase === 'preSpin' ? null : c.deckSpin.reel.indexOf(c.deckSpin.deck) };
       }
       if (c.fo) {
         const f = c.fo;

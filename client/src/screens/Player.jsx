@@ -153,9 +153,9 @@ function InSeat({ view, me, now }) {
   const p = view.phase;
   const opp = c.a?.pid === me.pid ? c.b : c.a;
 
-  if (p === 'spin' || p === 'ovy') return <Big sub={`Against ${opp?.name}. Watch the TV.`}>YOU'RE IN THE HOT SEAT</Big>;
+  if (p === 'spin' || p === 'ovy' || (p === 'preSpin' && c.game !== 'faceoff')) return <Big sub={`Against ${opp?.name}. Watch the TV.`}>YOU'RE IN THE HOT SEAT</Big>;
   if (p === 'ready') return <Big sub={`Against ${opp?.name}. The question is coming up. Get ready to buzz!`}>YOU'RE UP!</Big>;
-  if (p === 'deck' || p === 'deckReady') {
+  if (p === 'deck' || p === 'deckReady' || p === 'preSpin') {
     const first = c.b?.pid === me.pid;
     const deck = p === 'deckReady' ? c.deckSpin.items[c.deckSpin.idx].name : null;
     return <Big sub={deck ? `${deck}, against ${opp?.name}. ${first ? 'You go first!' : `${opp?.name} goes first.`}` : `Against ${opp?.name}. Watch the TV for your deck.`}>FACE-OFF!</Big>;
@@ -312,7 +312,7 @@ function Huddle({ view, me, team, now }) {
     send('player:huddleAdd', { text: t });
     setText('');
   };
-  if (p === 'spin' || p === 'ready') return <Big sub="Your whole team works together on this one. Get close to your teammates!">TEAM HUDDLE!</Big>;
+  if (p === 'preSpin' || p === 'spin' || p === 'ready') return <Big sub="Your whole team works together on this one. Get close to your teammates!">TEAM HUDDLE!</Big>;
   const review = p === 'huddleReview';
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
@@ -343,7 +343,7 @@ function Bench({ view, me, team }) {
   const p = view.phase;
   const seat = c.a && c.b ? `${c.a.name} vs ${c.b.name}` : '';
   const line = me.isKing ? 'You are the King!' : me.onDeck ? "You're up next for your team!" : me.linePos ? `You're #${me.linePos} in your team's line.` : '';
-  if (p === 'deck' || p === 'deckReady' || p === 'foReady' || p === 'faceoff') {
+  if (c?.game === 'faceoff' && ['preSpin', 'deck', 'deckReady', 'foReady', 'faceoff'].includes(p)) {
     return <Big sub={`${seat}. ${line}`}>SHH… FACE-OFF!</Big>;
   }
   return (

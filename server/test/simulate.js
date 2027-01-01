@@ -40,7 +40,7 @@ function checkInvariants(v) {
     });
   });
   if (v.cur?.q && v.cur.q.correct !== undefined && !['reveal'].includes(v.phase) && v.__role !== 'host') fail('answer leaked to a non-host screen');
-  if (v.__role !== 'host' && ['spin', 'ovy', 'ready'].includes(v.phase) && (v.cur?.q || v.cur?.huddle?.prompt)) fail(`question shown early on a ${v.__role} screen (${v.phase})`);
+  if (v.__role !== 'host' && ['preSpin', 'spin', 'ovy', 'ready'].includes(v.phase) && (v.cur?.q || v.cur?.huddle?.prompt)) fail(`question shown early on a ${v.__role} screen (${v.phase})`);
 }
 
 async function playGame(gameNo) {
@@ -103,6 +103,7 @@ async function playGame(gameNo) {
       if (v.round === 2 && v.phase === 'huddleReveal' && v.roundCounter.done === 5 && v.roundCounter.target === 5) { host.emit('host:oneMore'); return; }
       host.emit('host:next');
     }
+    if (v.phase === 'preSpin' && !acted.has(key)) { acted.add(key); if (v.cur.q || v.cur.huddle || v.cur.decade) fail('the result showed before the spin'); await sleep(80); host.emit('host:spin'); return; }
     if (v.phase === 'deckReady' && !acted.has(key)) { acted.add(key); await sleep(30); host.emit('host:next'); return; }
     if (v.phase === 'ready' && !acted.has(key)) {
       acted.add(key);

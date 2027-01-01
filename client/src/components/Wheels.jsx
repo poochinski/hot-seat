@@ -9,8 +9,7 @@ const COLORS = {
 };
 const DARK_TEXT = new Set(['#FFC94A', '#3DD5F0', '#FF7A3C']);
 const GROW_WAIT = 350;
-const GROW = 1100;
-export const VOTE_GROW_MS = 1700; // matches GROW_MS on the server
+const GROW = 1100; // with the wait, just under GROW_MS on the server
 const DURS = [3400, 4200];
 export const WHEEL_MS = DURS[1];
 
@@ -65,34 +64,26 @@ function Wheel({ items, weights, angle, dur, moving, hit, size, label }) {
   );
 }
 
-// mode: 'idle' (waiting, even slices), 'spin' (grow if there was a vote, then spin), 'rest' (landed)
+// mode: 'idle' (waiting), 'grow' (votes are in: voted slices swell, then wait), 'spin', 'rest' (landed)
 export default function Wheels({ wheels, spin, mode, size = 300, gap = 44, onDone }) {
   const nD = wheels.decades.length;
   const nT = wheels.topics.length;
-  const voted = !!wheels.decadeW;
   const goal = { d: wheels.decadeW || even(nD), t: wheels.topicW || even(nT) };
   const hitD = spin ? wheels.decades.indexOf(spin.decade) : -1;
   const hitT = spin ? wheels.topics.indexOf(spin.topic) : -1;
   const restD = hitD >= 0 ? restAngle(goal.d, hitD, offset(spin.id, 1)) : 0;
   const restT = hitT >= 0 ? restAngle(goal.t, hitT, offset(spin.id, 2)) : 0;
-  const [grow, setGrow] = useState(mode === 'rest' ? 1 : 0); // 0 = even slices, 1 = voted sizes
+  const [grow, setGrow] = useState(mode === 'rest' || mode === 'spin' ? 1 : 0); // 0 = even slices, 1 = voted sizes
   const [step, setStep] = useState(mode === 'rest' ? 'landed' : 'wait');
   const done = useRef(onDone);
   done.current = onDone;
 
   useEffect(() => {
-    if (mode !== 'spin') return undefined;
-    if (still()) { setGrow(1); setStep('landed'); if (done.current) done.current(); return undefined; }
     let raf = 0;
-    const timers = [];
-    const go = () => {
-      setGrow(1);
-      raf = requestAnimationFrame(() => requestAnimationFrame(() => setStep('spin')));
-      timers.push(setTimeout(() => { setStep('landed'); if (done.current) done.current(); }, WHEEL_MS + 120));
-    };
-    if (!voted) go();
-    else {
-      timers.push(setTimeout(() => {
+    let t = 0;
+    if (mode === 'grow') {
+      if (still()) { setGrow(1); return undefined; }
+      t = setTimeout(() => {
         const t0 = performance.now();
         const frame = (now) => {
           const k = Math.min(1, (now - t0) / GROW);
@@ -100,10 +91,13 @@ export default function Wheels({ wheels, spin, mode, size = 300, gap = 44, onDon
           if (k < 1) raf = requestAnimationFrame(frame);
         };
         raf = requestAnimationFrame(frame);
-      }, GROW_WAIT));
-      timers.push(setTimeout(go, VOTE_GROW_MS));
+      }, GROW_WAIT);
+    } else if (mode === 'spin') {
+      if (still()) { setStep('landed'); if (done.current) done.current(); return undefined; }
+      raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => setStep('spin')); });
+      t = setTimeout(() => { setStep('landed'); if (done.current) done.current(); }, WHEEL_MS + 120);
     }
-    return () => { cancelAnimationFrame(raf); timers.forEach(clearTimeout); };
+    return () => { cancelAnimationFrame(raf); clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spin?.id, mode]);
 
@@ -122,19 +116,21 @@ export default function Wheels({ wheels, spin, mode, size = 300, gap = 44, onDon
 export const DECK_MS = 3800;
 const ROW = 104;
 
-export function DeckSlot({ spin, landed }) {
+// mode: 'idle' (waiting for the host), 'spin', 'rest' (landed)
+export function DeckSlot({ spin, mode }) {
   const n = spin.items.length;
   const LAPS = Math.max(3, Math.ceil(26 / n));
-  const end = (LAPS - 1) * n + spin.idx;
-  const [pos, setPos] = useState(landed ? end : 1);
-  const [stopped, setStopped] = useState(landed);
+  const end = (LAPS - 1) * n + (spin.idx ?? 0);
+  const [pos, setPos] = useState(mode === 'rest' ? end : 1);
+  const [stopped, setStopped] = useState(mode === 'rest');
   useEffect(() => {
-    if (landed || still()) { setPos(end); setStopped(true); return undefined; }
+    if (mode === 'idle') return undefined;
+    if (mode === 'rest' || still()) { setPos(end); setStopped(true); return undefined; }
     const raf = requestAnimationFrame(() => requestAnimationFrame(() => setPos(end)));
     const t = setTimeout(() => setStopped(true), DECK_MS);
     return () => { cancelAnimationFrame(raf); clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spin.id, landed]);
+  }, [spin.id, mode]);
   return (
     <div className="reel" style={{ width: 600, height: ROW * 3 }}>
       <div style={{ transform: `translateY(${-(pos - 1) * ROW}px)`, transition: stopped ? 'none' : `transform ${DECK_MS - 100}ms cubic-bezier(.14,.7,.2,1)`, willChange: 'transform' }}>

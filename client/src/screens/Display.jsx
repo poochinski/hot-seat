@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { Component, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { useGame, useTicker } from '../socket';
 
 import { Stage, TeamPanel, LowerThird, TimerRing, Crown, Logo, Chip, fmt, teamTint, FoPicture, DeckIcon } from '../components/ui';
-import Wheels, { DeckSlot, WHEEL_MS, VOTE_GROW_MS, DECK_MS } from '../components/Wheels';
+import Wheels, { DeckSlot, WHEEL_MS, DECK_MS } from '../components/Wheels';
 import { unlockAudio, play, spinTicks, chime } from '../sound';
 
 // "12:40 LEFT" for a round on a clock, "LIST 2 OF 5" for a round on a count
@@ -62,7 +62,8 @@ function useSounds(view, on) {
     if (prev.current === key) return;
     prev.current = key;
     const p = view.phase;
-    if (p === 'spin') setTimeout(() => spinTicks(WHEEL_MS), view.cur?.vote ? VOTE_GROW_MS : 0);
+    if (p === 'spin') spinTicks(WHEEL_MS);
+    if (p === 'preSpin' && view.cur?.vote) chime();
     if (p === 'deck') spinTicks(DECK_MS - 300);
     if (p === 'answer') play('buzz');
     if (p === 'steal') play('wrong');
@@ -77,7 +78,25 @@ function Center({ children }) {
   return <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 16 }}>{children}</div>;
 }
 
-export function Screen({ view, now }) {
+// If one screen ever fails to draw, show a holding card and try again on the next step of the game,
+// instead of leaving the TV blank.
+class Safe extends Component {
+  constructor(props) { super(props); this.state = { bad: false }; }
+  static getDerivedStateFromError() { return { bad: true }; }
+  componentDidCatch(e) { console.error('[tv]', e); }
+  componentDidUpdate(prev) { if (this.state.bad && prev.step !== this.props.step) this.setState({ bad: false }); }
+  render() {
+    if (!this.state.bad) return this.props.children;
+    return <Center><Logo size={60} /><div style={{ fontSize: 26, color: 'var(--ink-2)' }}>One moment…</div></Center>;
+  }
+}
+
+export function Screen(props) {
+  const { view } = props;
+  return <Safe step={view.phase + ':' + (view.cur?.id || '') + ':' + view.round}><ScreenBody {...props} /></Safe>;
+}
+
+function ScreenBody({ view, now }) {
   const p = view.phase;
   const g = view.cur?.game;
   if (p === 'lobby') return <Lobby view={view} />;
@@ -91,7 +110,8 @@ export function Screen({ view, now }) {
   if (p === 'vote') center = <VoteCenter view={view} now={now} />;
   else if (p === 'ovy') center = <OvyCenter view={view} />;
   else if (p === 'ready') center = <ReadyCenter view={view} />;
-  else if (p === 'deck' || p === 'deckReady') center = <DeckCenter view={view} />;
+  else if (p === 'deck' || p === 'deckReady' || (p === 'preSpin' && g === 'faceoff')) center = <DeckCenter view={view} />;
+  else if (p === 'preSpin') center = <PreSpinCenter view={view} />;
   else if (p === 'huddle' || p === 'huddleReview') center = <HuddleCenter view={view} now={now} />;
   else if (p === 'result') center = <ResultCard view={view} />;
   else if (p === 'standings') center = <Standings view={view} />;
@@ -138,13 +158,14 @@ function RoundIntro({ view }) {
 
 function Arena({ view, children, lower, spinLanded }) {
   const c = view.cur;
-  const landed = spinLanded || (view.phase !== 'spin' && view.phase !== 'vote');
-  const mainText = lower || (c && landed
+  const landed = spinLanded || !['spin', 'vote', 'preSpin'].includes(view.phase);
+  const known = c && (c.game === 'faceoff' || c.topic); // a round can end before anything was spun
+  const mainText = lower || (view.result?.kind === 'skip' ? 'TURN SKIPPED' : known && landed
     ? (c.game === 'faceoff' ? (view.phase === 'deckReady' ? `FACE-OFF  ·  ${c.deckSpin.items[c.deckSpin.idx].name.toUpperCase()}` : 'FACE-OFF') : c.game === 'huddle' ? `TEAM HUDDLE  ·  ${c.decade}  ·  ${c.topic.toUpperCase()}` : `${c.label.toUpperCase()}  ·  ${c.decade}  ·  ${c.topic.toUpperCase()}`)
-    : view.phase === 'vote' ? 'SILENT VOTE · NO TALKING' : c?.vote ? 'THE VOTES ARE IN…' : 'AND THE WHEELS SAY…');
+    : view.phase === 'vote' ? 'SILENT VOTE · NO TALKING' : view.phase === 'preSpin' ? (c?.vote ? 'THE VOTES ARE IN' : c?.game === 'faceoff' ? 'FACE-OFF' : 'READY TO SPIN') : 'AND THE WHEELS SAY…');
   return (
     <div style={{ position: 'absolute', inset: 0, padding: '22px 32px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <Header view={view} right={c?.vote && (view.phase === 'vote' || view.phase === 'spin') ? <div className="pill" style={{ border: '2px solid var(--magenta)', boxShadow: '0 0 18px rgba(255,62,200,.45)' }}>CROWD POWER {Math.round(c.vote.power * 100)}%</div> : null} />
+      <Header view={view} right={c?.vote && ['vote', 'preSpin', 'spin'].includes(view.phase) ? <div className="pill" style={{ border: '2px solid var(--magenta)', boxShadow: '0 0 18px rgba(255,62,200,.45)' }}>CROWD POWER {Math.round(c.vote.power * 100)}%</div> : null} />
       <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24 }}>
         <TeamPanel view={view} teamId="A" />
         <div style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16 }}>{children}</div>
@@ -258,6 +279,17 @@ function SpinArena({ view }) {
   return <Arena view={view} spinLanded={landed}><SpinCenter view={view} onLanded={() => setLanded(true)} /></Arena>;
 }
 
+// waiting for the host to tap Spin
+function PreSpinCenter({ view }) {
+  const c = view.cur;
+  return (
+    <>
+      <Wheels key={c.id} wheels={c.wheels} mode={c.vote ? 'grow' : 'idle'} />
+      {c.isCrownGame ? <SeatNames view={view} /> : <div className="pc" style={{ fontSize: 34 }}>BOTH TEAMS, GET CLOSE!</div>}
+    </>
+  );
+}
+
 function SpinCenter({ view, onLanded }) {
   const c = view.cur;
   return (
@@ -305,12 +337,13 @@ function OvyCenter({ view }) {
 function DeckCenter({ view }) {
   const c = view.cur;
   const landed = view.phase === 'deckReady';
+  const idle = view.phase === 'preSpin';
   return (
     <>
       <SeatNames view={view} />
-      <DeckSlot key={c.deckSpin.id} spin={c.deckSpin} landed={landed} />
+      <DeckSlot key={c.deckSpin.id} spin={c.deckSpin} mode={landed ? 'rest' : idle ? 'idle' : 'spin'} />
       {landed ? <div className="pill gold breathe" style={{ fontSize: 20 }}>{c.b?.name.toUpperCase()} GOES FIRST · GET READY</div>
-        : <div className="pill dark" style={{ fontSize: 20 }}>SPINNING FOR A DECK…</div>}
+        : <div className="pill dark" style={{ fontSize: 20 }}>{idle ? 'WHICH DECK WILL IT BE?' : 'SPINNING FOR A DECK…'}</div>}
     </>
   );
 }

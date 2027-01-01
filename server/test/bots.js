@@ -39,6 +39,7 @@ host.on('view', async (v) => {
     await sleep(HOST_DELAY);
     if (phase === 'roundIntro') host.emit('host:next');
   }
+  if (v.phase === 'preSpin') { acted.add(key); await sleep(2500); host.emit('host:spin'); return; }
   if (v.phase === 'deckReady') { acted.add(key); await sleep(2500); host.emit('host:next'); return; }
   if (v.phase === 'ready') {
     acted.add(key);
