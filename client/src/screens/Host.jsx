@@ -26,12 +26,26 @@ export default function Host() {
         </div>
         <div className="row">
           {!connected && <span className="pill quiet" style={{ fontSize: 13 }}>Reconnecting…</span>}
+          {view.canEndRound && <EndRound view={view} />}
           <a className="tiny" href="/tv" target="_blank" rel="noreferrer" style={{ color: 'var(--cyan)' }}>Open TV screen ↗</a>
         </div>
       </div>
       {view.phase === 'lobby' ? <Lobby view={view} /> : <Live view={view} now={now} />}
     </div>
   );
+}
+
+// Always on screen during a round: stop it now and go to the scores.
+function EndRound({ view }) {
+  const intro = view.phase === 'roundIntro';
+  const last = view.round >= view.roundCount;
+  const scored = ['reveal', 'result', 'huddleReveal'].includes(view.phase);
+  const title = last ? 'the final round' : `Round ${view.round}`;
+  const go = () => {
+    const what = intro ? `Skip ${title}?` : `End ${title} now?${scored ? '' : " The turn being played won't count."}`;
+    if (window.confirm(`${what} ${last ? 'This goes to the final results.' : `Next up is ${view.nextRoundName}.`} Scores so far are kept.`)) send('host:endRoundNow');
+  };
+  return <button className="btn small" style={{ borderColor: 'var(--gold)' }} onClick={go}>{intro ? 'Skip this round' : 'End round now'} ⏭</button>;
 }
 
 // ─── lobby ───────────────────────────────────────────────────────────────────

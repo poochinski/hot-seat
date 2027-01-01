@@ -320,6 +320,18 @@ class Game {
     this.setPhase('standings');
   }
 
+  canEndRound() {
+    return !this.practice && this.round > 0 && !['lobby', 'standings', 'finale'].includes(this.phase);
+  }
+
+  // The host ends the round right now, whatever is happening. Points already awarded stay;
+  // a turn that hasn't been scored yet is dropped. Works on a title card too, to skip a round.
+  endRoundNow() {
+    if (!this.canEndRound()) return;
+    this.result = null;
+    this.endRound();
+  }
+
   // Host tool: the round ends once the current turn is done.
   endRoundSoon() {
     if (!this.roundEndsAt && !this.roundTarget) return;
@@ -1067,6 +1079,7 @@ class Game {
       roundCount: ROUND_PLAN.length, roundEndsAt: this.roundEndsAt,
       roundName: this.plan?.name || null, roundRules: typeof this.plan?.rules === 'function' ? this.plan.rules(this.settings) : this.plan?.rules || [],
       nextRoundName: ROUND_PLAN[this.round]?.name || null,
+      canEndRound: this.canEndRound(),
       // rounds that run on a count: which turn this is, out of how many
       roundCounter: this.plan?.count ? {
         unit: this.plan.unit, target: this.roundTarget || this.settings[this.plan.count],

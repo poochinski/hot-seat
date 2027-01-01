@@ -40,7 +40,7 @@ For development, run `npm run dev:server` and `npm run dev:client` (Vite on port
 
 - **Two teams**, 4–10 players each. Each team has a lineup. The player at the front is on deck.
 - **The King** holds the throne. Every challenger comes from the other team. Win and you stay; lose and you go to the back of your line.
-- **Three rounds.** Each opens with a title card on the TV and starts when the host taps **Start round**. At the end of any round the host can play one more turn before moving on.
+- **Three rounds.** Each opens with a title card on the TV and starts when the host taps **Start round**. At the end of any round the host can play one more turn before moving on. **End round now** at the top of the host screen stops a round at any moment: points already scored stay, and the turn being played is dropped.
   - **Round 1, King of the Hill:** head-to-head Spin Trivia on a clock (18 minutes by default; 15 or 20 in the lobby). When time is up, the turn in progress finishes.
   - **Round 2, Team Huddle:** 5 lists (4 or 6 in the lobby). The reels pick the decade and topic.
   - **Final round, Face-Off:** 6 matches (8 or 10 in the lobby). No spin: the challenger picks one of three decks. The crown carries over from Round 1. Skipped turns don't count.
