@@ -42,15 +42,15 @@ For development, run `npm run dev:server` and `npm run dev:client` (Vite on port
 - **The King** holds the throne. Every challenger comes from the other team. Win and you stay; lose and you go to the back of your line.
 - **Three rounds.** Each opens with a title card on the TV and starts when the host taps **Start round**. At the end of any round the host can play one more turn before moving on. **End round now** at the top of the host screen stops a round at any moment: points already scored stay, and the turn being played is dropped.
   - **Round 1, King of the Hill:** head-to-head Spin Trivia on a clock (18 minutes by default; 15 or 20 in the lobby). When time is up, the turn in progress finishes.
-  - **Round 2, Team Huddle:** 5 lists (4 or 6 in the lobby). The reels pick the decade and topic.
-  - **Final round, Face-Off:** 6 matches (8 or 10 in the lobby). No spin: the challenger picks one of three decks. The crown carries over from Round 1. Skipped turns don't count.
-- **The slot machine** picks the DECADE and TOPIC in rounds 1 and 2.
+  - **Round 2, Team Huddle:** 5 lists (4 or 6 in the lobby). The wheels pick the decade and category; no voting.
+  - **Final round, Face-Off:** 6 matches (8 or 10 in the lobby). A slot machine of deck names picks the deck, the host starts the match (or spins again), and the challenger goes first. The crown carries over from Round 1. Skipped turns don't count.
+- **Two spin wheels** pick the DECADE and CATEGORY in rounds 1 and 2. Each spin shows 5 of the 8 decades and 4 of the 6 categories, and both wheels change every time.
 - **Spin Trivia:** buzzer duel on the two hot-seat phones. Whoever buzzes first says the answer out loud and the host taps it on the iPad (phones don't show answer buttons). The answer clock is for pressure; if it runs out, the host taps what they said or **Out of time**. A wrong answer costs nothing, but the other player gets a steal. If both miss or nobody buzzes, each team gets 20 seconds to talk and lock one answer (+50 each if right).
 - **Face-Off:** picture naming with a chess clock (25 s each by default). The host taps ✓ or PASS on the iPad. First clock to zero loses. If every picture gets used first, whoever has more time left wins. Moves the crown.
 - **Team Huddle:** both teams talk and type a shared "name as many as you can" list. +25 per correct answer. The host can count close answers the game didn't match.
 - **Old vs Young** is switched off for now (the code is still there for a later round).
 - **Points in Round 1:** every right answer is 100, steals included. Wrong answers cost nothing. The King stays on the throne until someone beats them.
-- **Silent vote:** once a King has 4 straight wins (3, 5 or off in the lobby), everyone not in the seat votes on their phone, in silence, to tilt the next spin. Each team counts as half the crowd. Crowd power: 40% on the first vote, 60% on the second, 75% after that. While the vote is on, each King win pays 50 more than the last: 150, 200, 250… When the King loses, the next King starts over at 100.
+- **Silent vote:** once a King has 4 straight wins (3, 5 or off in the lobby), everyone not in the seat picks one decade and one category on their phone, in silence. Those slices grow, and voted slices stay on for the next vote unless nobody picks them again (up to 3 decades and 2 categories, so there's always something new). Each team counts as half the crowd. Crowd power: 40% on the first vote, 60% on the second, 75% after that. While the vote is on, each King win pays 50 more than the last: 150, 200, 250… When the King loses, the next King starts over at 100.
 - **Quiet rules:** the bench doesn't help unless the screen says HUDDLE. The host has a −50 score button for blurting.
 
 ## Host tips

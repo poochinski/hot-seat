@@ -386,7 +386,7 @@ function HuddleForm({ data, initial, onClose }) {
           <input className="field" maxLength={160} value={f.prompt} onChange={(e) => set('prompt', e.target.value)} placeholder="Name the kids on 'The Brady Bunch'" autoFocus={isNew} />
         </label>
         <div className="ed-two">
-          <label>Decade <span className="tiny">(shown on the reels)</span>
+          <label>Decade <span className="tiny">(shown on the wheel)</span>
             <select className="field" value={f.d} onChange={(e) => set('d', e.target.value)}>{data.decades.map((d) => <option key={d}>{d}</option>)}</select>
           </label>
           <label>Topic

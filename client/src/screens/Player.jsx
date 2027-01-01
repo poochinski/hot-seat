@@ -155,17 +155,10 @@ function InSeat({ view, me, now }) {
 
   if (p === 'spin' || p === 'ovy') return <Big sub={`Against ${opp?.name}. Watch the TV.`}>YOU'RE IN THE HOT SEAT</Big>;
   if (p === 'ready') return <Big sub={`Against ${opp?.name}. The question is coming up. Get ready to buzz!`}>YOU'RE UP!</Big>;
-  if (p === 'deck') {
-    if (!me.isPicker) return <Big sub={`${opp?.name} is picking the picture deck.`}>FACE-OFF!</Big>;
-    return (
-      <>
-        <Big sub="Pick a deck. You'll go first.">PICK YOUR DECK</Big>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {c.deckChoices.map((d) => <button key={d.id} className="btn big" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }} onClick={() => send('player:deck', { deckId: d.id })}><DeckIcon icon={d.icon} size={40} /> {d.name}</button>)}
-        </div>
-        <Countdown view={view} now={now} />
-      </>
-    );
+  if (p === 'deck' || p === 'deckReady') {
+    const first = c.b?.pid === me.pid;
+    const deck = p === 'deckReady' ? c.deckSpin.items[c.deckSpin.idx].name : null;
+    return <Big sub={deck ? `${deck}, against ${opp?.name}. ${first ? 'You go first!' : `${opp?.name} goes first.`}` : `Against ${opp?.name}. Watch the TV for your deck.`}>FACE-OFF!</Big>;
   }
   if (p === 'foReady' || p === 'faceoff') return <FaceOffPhone view={view} me={me} now={now} opp={opp} />;
   if (p === 'read') return <><Big sub={seatLabel(view, me)}>GET READY…</Big><button className="buzzer" disabled>WAIT</button><div style={{ height: 20 }} /></>;
@@ -255,38 +248,35 @@ function Rescue({ view, me, team, now }) {
 }
 
 function Vote({ view, me, now }) {
-  const v = view.cur.vote;
+  const w = view.cur.wheels;
   const [alloc, setAlloc] = useState(me.myAlloc || {});
-  const used = Object.values(alloc).reduce((s, x) => s + x, 0);
-  const change = (i, d) => {
-    const next = { ...alloc };
-    const cur = next[i] || 0;
-    if (d > 0 && used >= 2) return;
-    next[i] = Math.max(0, Math.min(2, cur + d));
-    if (!next[i]) delete next[i];
+  const choose = (side, i) => {
+    const next = { ...alloc, [side]: i };
     setAlloc(next);
     send('player:vote', { alloc: next });
   };
+  const ready = alloc.d !== undefined && alloc.t !== undefined;
   if (me.voteLocked) return <Big sub="Shh… don't tell anyone what you picked.">VOTE LOCKED</Big>;
+  const group = (side, label, list) => (
+    <div role="group" aria-label={label}>
+      <div className="label" style={{ marginBottom: 6 }}>{label}</div>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${side === 'd' ? 3 : 2}, minmax(0,1fr))`, gap: 8 }}>
+        {list.map((x, i) => (
+          <button key={x} className="btn" aria-pressed={alloc[side] === i} onClick={() => choose(side, i)}
+            style={{ minHeight: 54, fontSize: 20, background: alloc[side] === i ? 'var(--gold)' : undefined, color: alloc[side] === i ? '#0A1033' : undefined, borderColor: alloc[side] === i ? 'var(--gold)' : undefined }}>{x}</button>
+        ))}
+      </div>
+    </div>
+  );
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
       <div className="pc" style={{ fontSize: 30, textAlign: 'center' }}>SILENT VOTE</div>
       <div style={{ fontSize: 16, textAlign: 'center', color: 'var(--ink-2)' }}>
-        {view.king?.name} has {view.king?.streak} straight wins. Put your 2 chips on what comes up next. No talking!
+        {view.king?.name} has {view.king?.streak} straight wins. Pick what would knock them off. No talking!
       </div>
-      {v.options.map((o, i) => (
-        <div key={i} className="card row" style={{ justifyContent: 'space-between', padding: 10 }}>
-          <div className="pc" style={{ fontSize: 24 }}>{o.decade} {o.topic.toUpperCase()}</div>
-          <div className="row" style={{ gap: 8 }}>
-            <button className="btn small" aria-label={`Remove a chip from ${o.decade} ${o.topic}`} onClick={() => change(i, -1)} disabled={!alloc[i]}>−</button>
-            <span style={{ display: 'inline-flex', gap: 4, minWidth: 44, justifyContent: 'center' }}>
-              {[0, 1].map((k) => <span key={k} className="chip-dot" style={{ background: (alloc[i] || 0) > k ? 'var(--gold)' : 'rgba(255,255,255,.15)' }} />)}
-            </span>
-            <button className="btn small" aria-label={`Add a chip to ${o.decade} ${o.topic}`} onClick={() => change(i, 1)} disabled={used >= 2}>+</button>
-          </div>
-        </div>
-      ))}
-      <button className="btn primary big" disabled={!used} onClick={() => send('player:voteLock')}>LOCK MY VOTE ({used}/2 chips)</button>
+      {group('d', 'PICK A DECADE', w.decades)}
+      {group('t', 'PICK A CATEGORY', w.topics)}
+      <button className="btn primary big" disabled={!ready} onClick={() => send('player:voteLock')}>{ready ? 'LOCK MY VOTE' : 'PICK ONE OF EACH'}</button>
       <Countdown view={view} now={now} />
     </div>
   );
@@ -353,7 +343,7 @@ function Bench({ view, me, team }) {
   const p = view.phase;
   const seat = c.a && c.b ? `${c.a.name} vs ${c.b.name}` : '';
   const line = me.isKing ? 'You are the King!' : me.onDeck ? "You're up next for your team!" : me.linePos ? `You're #${me.linePos} in your team's line.` : '';
-  if (p === 'deck' || p === 'foReady' || p === 'faceoff') {
+  if (p === 'deck' || p === 'deckReady' || p === 'foReady' || p === 'faceoff') {
     return <Big sub={`${seat}. ${line}`}>SHH… FACE-OFF!</Big>;
   }
   return (

@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { useGame, useTicker } from '../socket';
 
 import { Stage, TeamPanel, LowerThird, TimerRing, Crown, Logo, Chip, fmt, teamTint, FoPicture, DeckIcon } from '../components/ui';
-import Reels from '../components/Reels';
+import Wheels, { DeckSlot, WHEEL_MS, VOTE_GROW_MS, DECK_MS } from '../components/Wheels';
 import { unlockAudio, play, spinTicks, chime } from '../sound';
 
 // "12:40 LEFT" for a round on a clock, "LIST 2 OF 5" for a round on a count
@@ -62,13 +62,14 @@ function useSounds(view, on) {
     if (prev.current === key) return;
     prev.current = key;
     const p = view.phase;
-    if (p === 'spin') spinTicks(3300);
+    if (p === 'spin') setTimeout(() => spinTicks(WHEEL_MS), view.cur?.vote ? VOTE_GROW_MS : 0);
+    if (p === 'deck') spinTicks(DECK_MS - 300);
     if (p === 'answer') play('buzz');
     if (p === 'steal') play('wrong');
     if (p === 'reveal') play(view.result?.kind === 'duel' ? 'correct' : 'wrong');
     if (p === 'result' && view.result?.kind === 'faceoff') play('correct');
     if (p === 'huddleReveal' || p === 'standings' || p === 'finale') chime();
-    if (p === 'vote' || p === 'huddle' || p === 'deck') chime();
+    if (p === 'vote' || p === 'huddle') chime();
   }, [view, on]);
 }
 
@@ -90,7 +91,7 @@ export function Screen({ view, now }) {
   if (p === 'vote') center = <VoteCenter view={view} now={now} />;
   else if (p === 'ovy') center = <OvyCenter view={view} />;
   else if (p === 'ready') center = <ReadyCenter view={view} />;
-  else if (p === 'deck') center = <DeckCenter view={view} now={now} />;
+  else if (p === 'deck' || p === 'deckReady') center = <DeckCenter view={view} />;
   else if (p === 'huddle' || p === 'huddleReview') center = <HuddleCenter view={view} now={now} />;
   else if (p === 'result') center = <ResultCard view={view} />;
   else if (p === 'standings') center = <Standings view={view} />;
@@ -139,8 +140,8 @@ function Arena({ view, children, lower, spinLanded }) {
   const c = view.cur;
   const landed = spinLanded || (view.phase !== 'spin' && view.phase !== 'vote');
   const mainText = lower || (c && landed
-    ? (c.game === 'faceoff' ? 'FACE-OFF' : c.game === 'huddle' ? `TEAM HUDDLE  ·  ${c.decade}  ·  ${c.topic.toUpperCase()}` : `${c.label.toUpperCase()}  ·  ${c.decade}  ·  ${c.topic.toUpperCase()}`)
-    : view.phase === 'vote' ? 'SILENT VOTE · NO TALKING' : 'AND THE REELS SAY…');
+    ? (c.game === 'faceoff' ? (view.phase === 'deckReady' ? `FACE-OFF  ·  ${c.deckSpin.items[c.deckSpin.idx].name.toUpperCase()}` : 'FACE-OFF') : c.game === 'huddle' ? `TEAM HUDDLE  ·  ${c.decade}  ·  ${c.topic.toUpperCase()}` : `${c.label.toUpperCase()}  ·  ${c.decade}  ·  ${c.topic.toUpperCase()}`)
+    : view.phase === 'vote' ? 'SILENT VOTE · NO TALKING' : c?.vote ? 'THE VOTES ARE IN…' : 'AND THE WHEELS SAY…');
   return (
     <div style={{ position: 'absolute', inset: 0, padding: '22px 32px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
       <Header view={view} right={c?.vote && (view.phase === 'vote' || view.phase === 'spin') ? <div className="pill" style={{ border: '2px solid var(--magenta)', boxShadow: '0 0 18px rgba(255,62,200,.45)' }}>CROWD POWER {Math.round(c.vote.power * 100)}%</div> : null} />
@@ -228,27 +229,26 @@ function VoteCenter({ view, now }) {
   const v = view.cur.vote;
   return (
     <>
-      <div className="pc" style={{ fontSize: 64, lineHeight: 1, textAlign: 'center', textShadow: '0 0 30px rgba(255,62,200,.6)' }}>THE CROWD IS PLOTTING</div>
-      <div style={{ fontSize: 22, color: 'var(--ink-2)', textAlign: 'center', maxWidth: 640 }}>
-        {view.king?.name} has {view.king?.streak} straight wins and plays for {fmt(view.kingPays)}. Everyone else is voting in silence to tilt the next spin.
+      <div className="pc" style={{ fontSize: 46, lineHeight: 1, textAlign: 'center', textShadow: '0 0 30px rgba(255,62,200,.6)' }}>THE CROWD IS PLOTTING</div>
+      <div style={{ fontSize: 19, color: 'var(--ink-2)', textAlign: 'center', maxWidth: 680, lineHeight: 1.3 }}>
+        {view.king?.name} has {view.king?.streak} straight wins and plays for {fmt(view.kingPays)}. Everyone else: vote on your phone for what you want next. The slices you pick grow!
       </div>
-      <TimerRing deadline={view.deadline} now={now} size={130} />
-      <div style={{ display: 'flex', gap: 24 }}>
-        {view.teams.map((t) => {
+      <Wheels wheels={view.cur.wheels} mode="idle" size={226} gap={64} />
+      <div style={{ display: 'flex', gap: 20, alignItems: 'center' }}>
+        {view.teams.map((t, i) => {
           const total = v.voterCount[t.id] || 0;
           const done = v.lockedCount[t.id] || 0;
-          return (
-            <div key={t.id} className="glass" style={{ width: 280, padding: '14px 18px', borderColor: t.color }}>
-              <div className="pc" style={{ fontSize: 26 }}>{t.name.toUpperCase()}</div>
-              <div style={{ height: 12, borderRadius: 6, background: 'rgba(255,255,255,.12)', margin: '10px 0 6px', overflow: 'hidden' }}>
+          const box = (
+            <div key={t.id} className="glass" style={{ width: 240, padding: '9px 16px', borderColor: t.color }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}><span className="pc" style={{ fontSize: 22 }}>{t.name.toUpperCase()}</span><span style={{ fontSize: 16, color: 'var(--ink-2)', whiteSpace: 'nowrap' }}>{done} of {total} in</span></div>
+              <div style={{ height: 10, borderRadius: 5, background: 'rgba(255,255,255,.12)', marginTop: 6, overflow: 'hidden' }}>
                 <div style={{ height: '100%', width: `${total ? (done / total) * 100 : 0}%`, background: t.color, transition: 'width .3s' }} />
               </div>
-              <div style={{ fontSize: 17, color: 'var(--ink-2)' }}>{done} of {total} locked in</div>
             </div>
           );
+          return i === 0 ? [box, <TimerRing key="ring" deadline={view.deadline} now={now} size={84} />] : box;
         })}
       </div>
-      <div style={{ fontSize: 18, color: 'var(--ink-3)' }}>In the seat (no peeking): {view.cur.a?.name} and {view.cur.b?.name}</div>
     </>
   );
 }
@@ -260,24 +260,10 @@ function SpinArena({ view }) {
 
 function SpinCenter({ view, onLanded }) {
   const c = view.cur;
-  const v = c.vote;
   return (
     <>
-      <div style={{ position: 'relative' }}>
-        <div aria-hidden="true" style={{ position: 'absolute', left: -26, right: -26, top: 142, height: 76, borderRadius: 14, background: 'linear-gradient(90deg,rgba(61,225,255,0),rgba(61,225,255,.35) 18%,rgba(47,107,255,.4) 50%,rgba(255,62,200,.35) 82%,rgba(255,62,200,0))', filter: 'blur(10px)' }} />
-        {c.spin && <Reels spin={c.spin} animate onDone={onLanded} hideGame w={260} />}
-      </div>
-      {v?.weights ? (
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-          {v.options.map((o, i) => (
-            <div key={i} className="pill dark" style={{ fontSize: 18, borderColor: i === v.chosen ? 'var(--gold)' : undefined, color: i === v.chosen ? 'var(--gold)' : undefined }}>
-              {o.decade} {o.topic} · {Math.round(v.weights[i] * 100)}%
-            </div>
-          ))}
-        </div>
-      ) : (
-        c.isCrownGame && <SeatNames view={view} />
-      )}
+      <Wheels wheels={c.wheels} spin={c.spin} mode="spin" onDone={onLanded} />
+      {c.isCrownGame && <SeatNames view={view} />}
     </>
   );
 }
@@ -287,18 +273,8 @@ function ReadyCenter({ view }) {
   const huddle = c.game === 'huddle';
   return (
     <>
-      <div style={{ position: 'relative' }}>
-        <div aria-hidden="true" style={{ position: 'absolute', left: -26, right: -26, top: 142, height: 76, borderRadius: 14, background: 'linear-gradient(90deg,rgba(61,225,255,0),rgba(61,225,255,.35) 18%,rgba(47,107,255,.4) 50%,rgba(255,62,200,.35) 82%,rgba(255,62,200,0))', filter: 'blur(10px)' }} />
-        {c.spin && <Reels spin={c.spin} animate={false} hideGame w={260} />}
-      </div>
-      {huddle ? (
-        <div className="pc" style={{ fontSize: 34 }}>BOTH TEAMS, HUDDLE UP!</div>
-      ) : (
-        <>
-          {c.game === 'ovy' && <div className="label" style={{ fontSize: 15 }}>{c.ovyMode === 'oldest' ? 'Oldest' : 'Youngest'} on each team</div>}
-          <SeatNames view={view} />
-        </>
-      )}
+      <Wheels wheels={c.wheels} spin={c.spin} mode="rest" size={270} />
+      {huddle ? <div className="pc" style={{ fontSize: 34 }}>BOTH TEAMS, HUDDLE UP!</div> : <SeatNames view={view} />}
       <div className="pill gold breathe" style={{ fontSize: 20 }}>{huddle ? 'THE HUDDLE STARTS IN A MOMENT…' : 'QUESTION COMING UP…'}</div>
     </>
   );
@@ -326,23 +302,15 @@ function OvyCenter({ view }) {
   );
 }
 
-function DeckCenter({ view, now }) {
+function DeckCenter({ view }) {
   const c = view.cur;
-  const picker = c.picker === c.a?.pid ? c.a : c.b;
+  const landed = view.phase === 'deckReady';
   return (
     <>
-      <div className="pc" style={{ fontSize: 64, lineHeight: 1 }}>FACE-OFF</div>
       <SeatNames view={view} />
-      <div style={{ fontSize: 22, color: 'var(--ink-2)' }}>{picker?.name} is picking the picture deck…</div>
-      <div style={{ display: 'flex', gap: 18 }}>
-        {(c.deckChoices || []).map((d) => (
-          <div key={d.id} className="glass" style={{ width: 190, padding: '18px 12px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, borderColor: 'var(--cyan)' }}>
-            <DeckIcon icon={d.icon} size={72} />
-            <div className="pc" style={{ fontSize: 26, textAlign: 'center' }}>{d.name.toUpperCase()}</div>
-          </div>
-        ))}
-      </div>
-      <TimerRing deadline={view.deadline} now={now} size={96} />
+      <DeckSlot key={c.deckSpin.id} spin={c.deckSpin} landed={landed} />
+      {landed ? <div className="pill gold breathe" style={{ fontSize: 20 }}>{c.b?.name.toUpperCase()} GOES FIRST · GET READY</div>
+        : <div className="pill dark" style={{ fontSize: 20 }}>SPINNING FOR A DECK…</div>}
     </>
   );
 }

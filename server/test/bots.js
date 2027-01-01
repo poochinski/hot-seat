@@ -39,6 +39,7 @@ host.on('view', async (v) => {
     await sleep(HOST_DELAY);
     if (phase === 'roundIntro') host.emit('host:next');
   }
+  if (v.phase === 'deckReady') { acted.add(key); await sleep(2500); host.emit('host:next'); return; }
   if (v.phase === 'ready') {
     acted.add(key);
     await sleep(HOST_DELAY);
@@ -86,13 +87,8 @@ NAMES.slice(0, COUNT).forEach(([name, year], i) => {
     if (me.voteEligible && !me.voteLocked && !seen.has(k('v'))) {
       seen.add(k('v'));
       await sleep(2000 + Math.random() * 4000);
-      s.emit('player:vote', { alloc: { [Math.floor(Math.random() * v.cur.vote.options.length)]: 2 } });
+      s.emit('player:vote', { alloc: { d: Math.floor(Math.random() * v.cur.wheels.decades.length), t: Math.floor(Math.random() * v.cur.wheels.topics.length) } });
       s.emit('player:voteLock');
-    }
-    if (me.isPicker && v.phase === 'deck' && !seen.has(k('d'))) {
-      seen.add(k('d'));
-      await sleep(3000);
-      s.emit('player:deck', { deckId: v.cur.deckChoices[1].id });
     }
     if (v.phase === 'huddle' && !seen.has(k('h'))) {
       seen.add(k('h'));

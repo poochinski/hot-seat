@@ -84,7 +84,6 @@ io.on('connection', (socket) => {
   });
   asPlayer('player:vote', (pid, { alloc }) => game.castVote(pid, alloc));
   asPlayer('player:voteLock', (pid) => game.lockVote(pid));
-  asPlayer('player:deck', (pid, { deckId }) => game.chooseDeck(pid, deckId));
   asPlayer('player:huddleAdd', (pid, { text }) => game.huddleAdd(pid, text));
   asPlayer('player:huddleToggle', (pid, { id }) => game.huddleToggle(pid, id));
 
@@ -102,7 +101,7 @@ io.on('connection', (socket) => {
   asHost('host:showQuestion', () => game.showQuestion());
   asHost('host:skipTurn', () => game.skipTurn());
   asHost('host:swapChallenger', () => game.swapChallenger());
-  asHost('host:deck', ({ deckId }) => game.chooseDeck(null, deckId, true));
+  asHost('host:respinDeck', () => game.respinDeck());
   asHost('host:foCorrect', () => game.foCorrect());
   asHost('host:foPass', () => game.foPass());
   asHost('host:huddleAccept', ({ team, id }) => game.hostHuddleAccept(team, id));

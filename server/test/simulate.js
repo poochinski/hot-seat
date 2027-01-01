@@ -83,7 +83,7 @@ async function playGame(gameNo) {
     const key = v.phase + ':' + (v.cur?.id || '') + ':' + v.round + ':' + v.turn;
     if (v.phase === 'lobby' && (v.players || []).length >= NAMES.length && !acted.has('start' + gameNo)) {
       acted.add('start' + gameNo);
-      host.emit('host:settings', { roundMins: 3 });
+      host.emit('host:settings', { roundMins: 3, voteAt: gameNo % 2 ? 1 : 4 }); // every other game votes early and often
       host.emit('host:autoBalance');
       await sleep(50);
       host.emit('host:start');
@@ -103,6 +103,7 @@ async function playGame(gameNo) {
       if (v.round === 2 && v.phase === 'huddleReveal' && v.roundCounter.done === 5 && v.roundCounter.target === 5) { host.emit('host:oneMore'); return; }
       host.emit('host:next');
     }
+    if (v.phase === 'deckReady' && !acted.has(key)) { acted.add(key); await sleep(30); host.emit('host:next'); return; }
     if (v.phase === 'ready' && !acted.has(key)) {
       acted.add(key);
       if (v.cur.game !== 'huddle' && !v.cur.q) fail('host cannot see the question while it waits');
@@ -164,14 +165,8 @@ async function playGame(gameNo) {
       }
       if (me.voteEligible && !me.voteLocked && !seen.has(k('vote'))) {
         seen.add(k('vote'));
-        const n = v.cur.vote.options.length;
-        const a = Math.floor(Math.random() * n);
-        s.emit('player:vote', { alloc: { [a]: 2 } });
+        s.emit('player:vote', { alloc: { d: Math.floor(Math.random() * v.cur.wheels.decades.length), t: Math.floor(Math.random() * v.cur.wheels.topics.length) } });
         if (Math.random() < 0.8) s.emit('player:voteLock');
-      }
-      if (me.isPicker && v.phase === 'deck' && !seen.has(k('deck')) && Math.random() < 0.7) {
-        seen.add(k('deck'));
-        s.emit('player:deck', { deckId: v.cur.deckChoices[0].id });
       }
       if (v.phase === 'huddle' && !seen.has(k('hud'))) {
         seen.add(k('hud'));

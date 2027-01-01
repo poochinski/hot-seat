@@ -4,9 +4,9 @@ import { Crown, fmt, FoPicture, DeckIcon } from '../components/ui';
 import { timeLeft, roundOver, roundTitle, roundLength } from './Display';
 
 const PHASE_LABEL = {
-  lobby: 'Lobby', roundIntro: 'Round title card', vote: 'Silent team vote', spin: 'Spinning the reels', ovy: 'Old vs Young intro', read: 'Reading the question',
+  lobby: 'Lobby', roundIntro: 'Round title card', vote: 'Silent team vote', spin: 'Spinning the wheels', ovy: 'Old vs Young intro', read: 'Reading the question',
   ready: 'Waiting for you to show it', buzz: 'Buzzers are live', answer: 'Answering', steal: 'Steal chance', rescue: 'Team rescue', reveal: 'Answer revealed',
-  deck: 'Picking a deck', foReady: 'Face-Off starting', faceoff: 'Face-Off', result: 'Result', huddle: 'Team Huddle',
+  deck: 'Spinning for a deck', deckReady: 'Deck is ready', foReady: 'Face-Off starting', faceoff: 'Face-Off', result: 'Result', huddle: 'Team Huddle',
   huddleReview: 'Check the huddle answers', huddleReveal: 'Huddle results', standings: 'End of round', finale: 'Game over',
 };
 
@@ -248,7 +248,7 @@ function Main({ view, now }) {
           {next('CLOSE THE VOTE NOW', '')}
         </>
       )}
-      {(p === 'spin' || p === 'ovy') && <div className="muted">The reels are spinning. Here's what's coming up. It stays off the TV until you show it.</div>}
+      {(p === 'spin' || p === 'ovy') && <div className="muted">The wheels are spinning. Here's what's coming up. It stays off the TV until you show it.</div>}
       {c.huddle && (p === 'spin' || p === 'ready') && (
         <div style={{ background: 'rgba(5,8,32,.6)', borderRadius: 12, padding: 12 }}>
           <div style={{ fontSize: 20, fontWeight: 700 }}>{c.huddle.prompt}</div>
@@ -286,10 +286,17 @@ function Main({ view, now }) {
       )}
       {p === 'rescue' && <><div className="muted">Team rescue: each team locks one answer on any phone. {view.teams.map((t) => `${t.name}: ${c.duel.rescueLocked[t.id] ? 'locked ✓' : 'thinking'}`).join(' · ')}</div>{next('CLOSE THE RESCUE', '')}</>}
 
-      {p === 'deck' && (
+      {(p === 'deck' || p === 'deckReady') && (
         <>
-          <div className="muted">{(c.picker === c.a.pid ? c.a : c.b).name} is picking a deck on their phone. You can pick for them:</div>
-          <div className="row">{c.deckChoices.map((d) => <button key={d.id} className="btn" style={{ display: 'flex', alignItems: 'center', gap: 8 }} onClick={() => send('host:deck', { deckId: d.id })}><DeckIcon icon={d.icon} size={28} /> {d.name}</button>)}</div>
+          <div className="row" style={{ gap: 14 }}>
+            <DeckIcon icon={c.deckSpin.items[c.deckSpin.idx].icon} size={56} />
+            <div><div className="tiny">{p === 'deck' ? 'Spinning. It will land on:' : 'The deck is:'}</div><div style={{ fontSize: 24, fontWeight: 700 }}>{c.deckSpin.items[c.deckSpin.idx].name}</div></div>
+          </div>
+          <div className="muted">{c.b.name} goes first. Start when both players are ready.</div>
+          <div className="row" style={{ gap: 10, flexWrap: 'nowrap' }}>
+            <button className="btn big primary" style={{ flex: 2 }} disabled={p === 'deck'} onClick={() => send('host:next')}>START THE FACE-OFF ▶</button>
+            <button className="btn big" style={{ flex: 1, fontSize: 18 }} disabled={p === 'deck'} onClick={() => send('host:respinDeck')}>Spin again</button>
+          </div>
         </>
       )}
       {(p === 'foReady' || p === 'faceoff') && <FaceOffControls view={view} now={now} />}
@@ -426,7 +433,7 @@ function Tools({ view }) {
   const [team, setTeam] = useState('A');
   const c = view.cur;
   const canVoid = c?.q && ['ready', 'read', 'buzz', 'answer', 'steal', 'rescue'].includes(view.phase);
-  const canSwap = c?.isCrownGame && view.king && ['vote', 'spin', 'ready', 'read', 'deck'].includes(view.phase);
+  const canSwap = c?.isCrownGame && view.king && ['vote', 'spin', 'ready', 'read', 'deck', 'deckReady'].includes(view.phase);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <button className="btn small" disabled={!canVoid} onClick={() => send('host:void')}>New question (same players)</button>

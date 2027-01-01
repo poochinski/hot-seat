@@ -23,7 +23,7 @@ const ROUND_PLAN = [
   {
     name: 'Team Huddle', games: ['huddle'], count: 'huddleLists', unit: 'list',
     rules: [
-      'The reels pick a decade and a topic',
+      'Two wheels pick a decade and a category',
       'Your whole team names as many as you can before time runs out',
       'Talk it over and type your answers on any phone',
       '25 points for every right answer',
@@ -32,7 +32,7 @@ const ROUND_PLAN = [
   {
     name: 'Face-Off', games: ['faceoff'], count: 'faceoffs', unit: 'Face-Off',
     rules: [
-      'One on one. The challenger picks the picture deck',
+      'One on one. The slot machine picks the picture deck',
       'Name the picture and the clock switches to the other player',
       'Hit zero and you lose',
       '200 points a win, and the crown is on the line',
@@ -50,7 +50,10 @@ const POINTS = {
 const SPEED = Math.max(1, Number(process.env.HOTSEAT_SPEED || 1));
 const dur = (ms) => Math.round(ms / SPEED);
 
-const SPIN_MS = 5200; // reels land at ~3.4s, then the result stays up for a moment
+const SPIN_MS = 5800; // the wheels land by ~4.3s, then the result stays up for a moment
+const GROW_MS = 1700; // after a vote, the voted slices grow before the wheels spin
+const DECK_SPIN_MS = 4600;
+const WHEEL = { decades: 5, topics: 4 }; // slices on each wheel
 const OVY_INTRO_MS = 5500;
 const FO_READY_MS = 3500;
 const PASS_MS = 3000;
@@ -61,7 +64,7 @@ const BETWEEN_TURNS = ['reveal', 'result', 'huddleReveal'];
 const DEFAULTS = {
   roundMins: 18, huddleLists: 5, faceoffs: 6, voteAt: 4,
   buzzSecs: 10, answerSecs: 15, stealSecs: 12, rescueSecs: 20,
-  voteSecs: 25, huddleSecs: 90, faceoffSecs: 25, deckPickSecs: 15,
+  voteSecs: 25, huddleSecs: 90, faceoffSecs: 25, 
   buzzMode: 'auto', // 'auto' = buzzers open after a reading pause, 'host' = the host opens them
 };
 
@@ -131,6 +134,7 @@ class Game {
     this.king = null;
     this.cur = null;
     this.result = null;
+    this.voted = undefined; // slices held over from the last vote
     this.retry = new Set();
     this.history = [];
     this.teams.forEach((t) => { t.score = 0; t.lineup = []; });
@@ -339,7 +343,7 @@ class Game {
     if (this.roundEndsAt) this.roundEndsAt = Date.now();
     else this.roundTarget = Math.max(1, this.roundDone + (between ? 0 : 1));
     if (between) return;
-    if (['spin', 'ready', 'vote', 'deck'].includes(this.phase)) this.endRound();
+    if (['spin', 'ready', 'vote', 'deck', 'deckReady'].includes(this.phase)) this.endRound();
   }
 
   roundOver() {
@@ -373,10 +377,13 @@ class Game {
     this.cur.b = b;
     this.cur.kingAtStart = this.king ? { ...this.king } : null;
 
-    // Face-Off has nothing to spin for: the challenger picks from three decks
-    if (game === 'faceoff') return this.startDeckPick();
+    // Face-Off spins a slot machine of picture decks instead of the wheels
+    if (game === 'faceoff') return this.startDeckSpin();
     if (this.king && this.settings.voteAt > 0 && this.king.streak >= this.settings.voteAt) return this.startVote();
-    const combo = pick(this.availableCombos());
+    this.voted = undefined; // no vote this time, so nothing is held over
+    const combos = this.availableCombos();
+    this.cur.wheels = this.buildWheels(combos);
+    const combo = this.spinWheels(this.cur.wheels, combos);
     this.useQuestion(combo.decade, combo.topic);
     this.startSpin();
   }
@@ -436,15 +443,68 @@ class Game {
     };
   }
 
-  // ─── silent team vote ──────────────────────────────────────────────────────
-  startVote() {
-    const options = shuffle(this.availableCombos()).slice(0, 4);
-    if (options.length < 2) {
-      const combo = options[0] || pick(this.availableCombos());
-      this.useQuestion(combo.decade, combo.topic);
-      return this.startSpin();
+  // ─── the two wheels ─────────────────────────────────────────────────────────
+  // Each spin shows only some of the decades and categories, and both wheels change every time:
+  // whatever sat out last time gets first call on the free slices. `keep` holds voted slices over.
+  wheelSide(all, size, prev, keep, minNew) {
+    const n = Math.min(size, all.length);
+    const kept = keep.filter((x) => all.includes(x)).slice(0, Math.max(0, n - minNew));
+    const rested = shuffle(all.filter((x) => !prev.includes(x) && !kept.includes(x)));
+    const others = shuffle(all.filter((x) => prev.includes(x) && !kept.includes(x)));
+    const slots = n - kept.length;
+    const fresh = Math.min(slots, rested.length, minNew + Math.floor(Math.random() * Math.max(1, rested.length - minNew + 1)));
+    const on = new Set([...kept, ...rested.slice(0, fresh), ...others, ...rested.slice(fresh)].slice(0, n));
+    return all.filter((x) => on.has(x));
+  }
+
+  buildWheels(combos, keep = { decades: [], topics: [] }) {
+    const has = new Set(combos.map((x) => x.decade + '|' + x.topic));
+    // a slice that was held over and lost its votes sits this one out
+    const left = (list, field, drop, size) => {
+      const all = list.filter((v) => combos.some((x) => x[field] === v));
+      const rest = all.filter((v) => !(drop || []).includes(v));
+      return rest.length >= size ? rest : all;
+    };
+    const decades = left(DECADES, 'decade', keep.dropD, WHEEL.decades);
+    const topics = left(TOPICS, 'topic', keep.dropT, WHEEL.topics);
+    const prev = this.lastWheels || { decades: [], topics: [] };
+    let best = null;
+    for (let i = 0; i < 60; i++) {
+      const w = {
+        decades: this.wheelSide(decades, WHEEL.decades, prev.decades, keep.decades, 2),
+        topics: this.wheelSide(topics, WHEEL.topics, prev.topics, keep.topics, 1),
+      };
+      // every slice needs something to land on with the other wheel
+      const dead = w.decades.filter((d) => !w.topics.some((t) => has.has(d + '|' + t))).length
+        + w.topics.filter((t) => !w.decades.some((d) => has.has(d + '|' + t))).length;
+      const any = w.decades.some((d) => w.topics.some((t) => has.has(d + '|' + t)));
+      if (any && (!best || dead < best.dead)) best = { ...w, dead };
+      if (best && !best.dead) break;
     }
-    this.cur.vote = { options, alloc: {}, locked: [], weights: null, chosen: null, power: this.crowdPower() };
+    // next to nothing left to play: put everything that's left on the wheels
+    const w = best || { decades, topics };
+    this.lastWheels = { decades: w.decades, topics: w.topics };
+    return { decades: w.decades, topics: w.topics, decadeW: null, topicW: null };
+  }
+
+  // Spin both wheels: bigger slices come up more often.
+  spinWheels(w, combos) {
+    const has = new Set(combos.map((x) => x.decade + '|' + x.topic));
+    const dw = w.decadeW || w.decades.map(() => 1);
+    const tw = w.topicW || w.topics.map(() => 1);
+    const cells = [];
+    w.decades.forEach((decade, i) => w.topics.forEach((topic, j) => {
+      if (has.has(decade + '|' + topic)) cells.push({ decade, topic, w: dw[i] * tw[j] });
+    }));
+    let r = Math.random() * cells.reduce((s, x) => s + x.w, 0);
+    return cells.find((x) => { r -= x.w; return r <= 0; }) || cells[cells.length - 1];
+  }
+
+  // ─── silent team vote ──────────────────────────────────────────────────────
+  // Everyone not in the seat picks one decade and one category; those slices grow.
+  startVote() {
+    this.cur.wheels = this.buildWheels(this.availableCombos(), this.voted);
+    this.cur.vote = { alloc: {}, locked: [], power: this.crowdPower(), closed: false };
     this.setPhase('vote', dur(this.settings.voteSecs * 1000), () => this.closeVote());
   }
 
@@ -472,57 +532,58 @@ class Game {
     if (!this.voters().some((p) => p.pid === pid)) return;
     const v = this.cur.vote;
     if (v.locked.includes(pid)) return;
+    const on = (i, list) => Number.isInteger(i) && i >= 0 && i < list.length;
     const clean = {};
-    let total = 0;
-    Object.entries(alloc || {}).forEach(([k, n]) => {
-      const i = Number(k);
-      const c = Math.max(0, Math.min(2, Math.floor(Number(n) || 0)));
-      if (Number.isInteger(i) && i >= 0 && i < v.options.length && c > 0 && total + c <= 2) {
-        clean[i] = c;
-        total += c;
-      }
-    });
+    if (on(alloc?.d, this.cur.wheels.decades)) clean.d = alloc.d;
+    if (on(alloc?.t, this.cur.wheels.topics)) clean.t = alloc.t;
     v.alloc[pid] = clean;
   }
 
   lockVote(pid) {
     if (this.phase !== 'vote' || !this.cur?.vote) return;
     const v = this.cur.vote;
-    if (!v.alloc[pid] || !Object.keys(v.alloc[pid]).length) return;
+    if (v.alloc[pid]?.d === undefined || v.alloc[pid]?.t === undefined) return; // one from each wheel
     if (!v.locked.includes(pid)) v.locked.push(pid);
     const voters = this.voters().map((p) => p.pid);
     if (voters.length && voters.every((x) => v.locked.includes(x))) this.closeVote();
   }
 
+  // How big each slice gets. Each team that votes counts for half the crowd.
+  tally(side, n) {
+    const v = this.cur.vote;
+    const counts = ['A', 'B'].map((tid) => {
+      const tc = Array(n).fill(0);
+      Object.entries(v.alloc).forEach(([pid, al]) => { if (this.p(pid)?.team === tid && al[side] !== undefined) tc[al[side]] += 1; });
+      return tc;
+    }).filter((tc) => tc.some((x) => x > 0));
+    const share = Array(n).fill(0);
+    counts.forEach((tc) => {
+      const total = tc.reduce((s, x) => s + x, 0);
+      tc.forEach((x, i) => { share[i] += x / total / counts.length; });
+    });
+    const C = counts.length ? v.power : 0;
+    return { share, weights: share.map((x) => (1 - C) / n + C * x) };
+  }
+
   closeVote() {
     if (this.phase !== 'vote') return;
-    const v = this.cur.vote;
-    const n = v.options.length;
-    const share = Array(n).fill(0);
-    const teamTotals = {};
-    ['A', 'B'].forEach((tid) => {
-      const tc = Array(n).fill(0);
-      Object.entries(v.alloc).forEach(([pid, alloc]) => {
-        if (this.p(pid)?.team !== tid) return;
-        Object.entries(alloc).forEach(([i, c]) => { tc[Number(i)] += c; });
-      });
-      teamTotals[tid] = tc;
-    });
-    const voting = ['A', 'B'].filter((tid) => teamTotals[tid].some((x) => x > 0));
-    voting.forEach((tid) => {
-      const tt = teamTotals[tid].reduce((s, x) => s + x, 0);
-      teamTotals[tid].forEach((x, i) => { share[i] += x / tt / voting.length; });
-    });
-    const C = voting.length ? v.power : 0;
-    const weights = share.map((s) => (1 - C) / n + C * s);
-    let r = Math.random();
-    let chosen = n - 1;
-    for (let i = 0; i < n; i++) { r -= weights[i]; if (r <= 0) { chosen = i; break; } }
-    v.weights = weights;
-    v.chosen = chosen;
-    v.teamTotals = teamTotals;
-    const opt = v.options[chosen];
-    this.useQuestion(opt.decade, opt.topic);
+    const c = this.cur;
+    const w = c.wheels;
+    const d = this.tally('d', w.decades.length);
+    const t = this.tally('t', w.topics.length);
+    w.decadeW = d.weights;
+    w.topicW = t.weights;
+    c.vote.closed = true;
+    // voted slices stay on for the next spin (most votes first, leaving room for new ones)
+    const top = (list, share, max) => list.map((x, i) => ({ x, n: share[i] })).filter((e) => e.n > 0).sort((p, q) => q.n - p.n).slice(0, max).map((e) => e.x);
+    const held = this.voted || { decades: [], topics: [] };
+    const unvoted = (list, share) => (x) => !(share[list.indexOf(x)] > 0);
+    this.voted = {
+      decades: top(w.decades, d.share, WHEEL.decades - 2), topics: top(w.topics, t.share, WHEEL.topics - 2),
+      dropD: held.decades.filter(unvoted(w.decades, d.share)), dropT: held.topics.filter(unvoted(w.topics, t.share)),
+    };
+    const combo = this.spinWheels(w, this.availableCombos());
+    this.useQuestion(combo.decade, combo.topic);
     this.startSpin();
   }
 
@@ -530,7 +591,8 @@ class Game {
   startSpin() {
     const c = this.cur;
     c.spin = { id: rid(), game: c.game, decade: c.decade, topic: c.topic };
-    this.setPhase('spin', dur(SPIN_MS), () => this.afterSpin());
+    if (!c.wheels) c.wheels = { decades: DECADES, topics: TOPICS, decadeW: null, topicW: null };
+    this.setPhase('spin', dur(SPIN_MS + (c.vote ? GROW_MS : 0)), () => this.afterSpin());
   }
 
   afterSpin() {
@@ -749,13 +811,6 @@ class Game {
     this.clearAll();
     const c = this.cur;
     res.game = c.game;
-    if (c.vote?.teamTotals) {
-      res.vote = ['A', 'B'].map((tid) => {
-        const tc = c.vote.teamTotals[tid];
-        const top = tc.reduce((best, x, i) => (x > tc[best] ? i : best), 0);
-        return { team: tid, pick: tc[top] > 0 ? c.vote.options[top] : null };
-      });
-    }
     this.result = res;
     this.roundDone += 1; // skipped turns don't count
     this.history.push({ round: this.round, turn: this.turn, game: c.game, headline: res.headline });
@@ -789,31 +844,35 @@ class Game {
   }
 
   // ─── Face-Off ───────────────────────────────────────────────────────────────
-  startDeckPick() {
+  // A slot machine of deck names lands on the one they play. The challenger goes first.
+  startDeckSpin() {
     const decks = bank.activeDecks();
     // a deck only comes back once nearly all of them have been played
-    let ids = decks.map((d) => d.id).filter((id) => !this.usedDecks.includes(id));
-    if (ids.length < 3) {
-      this.usedDecks = this.usedDecks.slice(-3);
-      ids = decks.map((d) => d.id).filter((id) => !this.usedDecks.includes(id));
+    let fresh = decks.filter((d) => !this.usedDecks.includes(d.id));
+    if (!fresh.length) {
+      this.usedDecks = this.usedDecks.slice(-Math.min(3, decks.length - 1));
+      fresh = decks.filter((d) => !this.usedDecks.includes(d.id));
     }
-    if (ids.length < 3) ids = decks.map((d) => d.id);
-    this.cur.deckChoices = shuffle(ids).slice(0, 3);
-    this.cur.picker = this.cur.b;
-    this.setPhase('deck', dur(this.settings.deckPickSecs * 1000), () => this.chooseDeck(null, pick(this.cur.deckChoices), true));
+    const deck = pick(fresh.length ? fresh : decks);
+    this.usedDecks.push(deck.id);
+    const c = this.cur;
+    c.deckSpin = { id: rid(), deck: deck.id, reel: shuffle([deck.id, ...shuffle(decks.filter((d) => d.id !== deck.id).map((d) => d.id)).slice(0, 11)]) };
+    this.setPhase('deck', dur(DECK_SPIN_MS), () => this.setPhase('deckReady'));
   }
 
-  chooseDeck(pid, deckId, force = false) {
-    if (this.phase !== 'deck') return;
+  respinDeck() {
+    if (this.phase === 'deckReady') this.startDeckSpin();
+  }
+
+  // The deck has landed and the host starts the match.
+  startFaceOff() {
+    if (!['deck', 'deckReady'].includes(this.phase)) return;
     const c = this.cur;
-    if (!force && pid !== c.picker) return;
-    if (!c.deckChoices.includes(deckId)) return;
-    const deck = bank.activeDecks().find((d) => d.id === deckId) || bank.activeDecks()[0];
-    this.usedDecks.push(deckId);
+    const deck = bank.activeDecks().find((d) => d.id === c.deckSpin.deck) || bank.activeDecks()[0];
     const ms = this.settings.faceoffSecs * 1000;
     c.fo = {
-      deck: deckId, deckName: deck.name, items: shuffle(deck.items), idx: 0,
-      active: c.picker, clocks: { [c.a]: ms, [c.b]: ms }, runningSince: null, passUntil: null,
+      deck: deck.id, deckName: deck.name, items: shuffle(deck.items), idx: 0,
+      active: c.b, clocks: { [c.a]: ms, [c.b]: ms }, runningSince: null, passUntil: null,
       counts: { [c.a]: 0, [c.b]: 0 },
     };
     this.setPhase('foReady', dur(FO_READY_MS), () => this.foStart());
@@ -915,9 +974,12 @@ class Game {
     const all = bank.activeHuddle();
     let pool = all.filter((h) => !this.usedH.has(h.id));
     if (!pool.length) { this.usedH.clear(); pool = all; }
-    const h = pick(pool);
-    this.usedH.add(h.id);
     const c = this.cur;
+    const combos = pool.map((h) => ({ decade: h.d, topic: h.t }));
+    c.wheels = this.buildWheels(combos);
+    const combo = this.spinWheels(c.wheels, combos);
+    const h = pick(pool.filter((x) => x.d === combo.decade && x.t === combo.topic));
+    this.usedH.add(h.id);
     c.decade = h.d;
     c.topic = h.t;
     c.huddle = { prompt: h.prompt, answers: h.answers, secs: h.secs || this.settings.huddleSecs, lists: { A: [], B: [] } };
@@ -990,7 +1052,7 @@ class Game {
       case 'read': return this.openBuzz();
       case 'buzz': return this.noBuzz();
       case 'vote': return this.closeVote();
-      case 'deck': return this.chooseDeck(null, pick(this.cur.deckChoices), true);
+      case 'deck': case 'deckReady': return this.startFaceOff();
       case 'spin': return this.afterSpin();
       case 'ovy': return this.setPhase('ready');
       case 'ready': return this.showQuestion();
@@ -1017,7 +1079,7 @@ class Game {
   swapChallenger() {
     const c = this.cur;
     if (!c || !CROWN_GAMES.has(c.game) || !this.king) return;
-    if (!['vote', 'spin', 'ready', 'read', 'deck'].includes(this.phase)) return;
+    if (!['vote', 'spin', 'ready', 'read', 'deck', 'deckReady'].includes(this.phase)) return;
     const teamId = this.other(this.king.team);
     const t = this.team(teamId);
     if (t.lineup.filter((x) => this.p(x)).length < 2) return;
@@ -1025,7 +1087,6 @@ class Game {
     this.toBack(c.b);
     c.b = this.onDeck(teamId);
     if (this.phase === 'read') this.startRead();
-    if (this.phase === 'deck') c.picker = c.b;
   }
 
   adjust(teamId, delta) {
@@ -1119,21 +1180,16 @@ class Game {
       if (c.vote) {
         const vt = c.vote;
         const voters = this.voters();
-        cv.vote = {
-          options: vt.options, power: vt.power, weights: vt.weights, chosen: vt.chosen,
-          lockedCount: { A: 0, B: 0 }, voterCount: { A: 0, B: 0 },
-        };
+        cv.vote = { power: vt.power, closed: vt.closed, lockedCount: { A: 0, B: 0 }, voterCount: { A: 0, B: 0 } };
         voters.forEach((p) => {
           cv.vote.voterCount[p.team] += 1;
           if (vt.locked.includes(p.pid)) cv.vote.lockedCount[p.team] += 1;
         });
       }
-      if (c.deckChoices) {
-        cv.deckChoices = c.deckChoices.map((id) => {
-          const d = bank.findDeck(id) || { name: 'Pictures', icon: null };
-          return { id, name: d.name, icon: d.icon || null, kind: d.kind || 'picture' };
-        });
-        cv.picker = c.picker;
+      if (c.wheels) cv.wheels = c.wheels;
+      if (c.deckSpin) {
+        const info = (id) => { const d = bank.findDeck(id) || { name: 'Pictures', icon: null }; return { id, name: d.name, icon: d.icon || null }; };
+        cv.deckSpin = { id: c.deckSpin.id, items: c.deckSpin.reel.map(info), idx: c.deckSpin.reel.indexOf(c.deckSpin.deck) };
       }
       if (c.fo) {
         const f = c.fo;
@@ -1196,7 +1252,6 @@ class Game {
       me.myAlloc = c.vote.alloc[pid] || {};
       me.voteLocked = c.vote.locked.includes(pid);
     }
-    if (c.deckChoices) me.isPicker = c.picker === pid;
     if (c.fo) me.foActive = c.fo.active === pid;
     if (c.huddle) {
       me.huddleList = c.huddle.lists[p.team].map((e) => ({ id: e.id, text: e.text, by: e.by, struck: e.struck }));
