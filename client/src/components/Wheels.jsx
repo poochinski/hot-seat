@@ -11,7 +11,8 @@ const DARK_TEXT = new Set(['#FFC94A', '#3DD5F0', '#FF7A3C']);
 const GROW_WAIT = 350;
 const GROW = 1100; // with the wait, just under GROW_MS on the server
 const DURS = [3400, 4200];
-export const WHEEL_MS = DURS[1];
+const WHEEL_MS = DURS[1];
+export const WHEEL_TIMES = DURS; // when the decade and category wheels land
 
 const still = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const even = (n) => Array(n).fill(1 / n);

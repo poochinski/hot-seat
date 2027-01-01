@@ -3,8 +3,9 @@ import QRCode from 'qrcode';
 import { useGame, useTicker } from '../socket';
 
 import { Stage, TeamPanel, LowerThird, TimerRing, Crown, Logo, Chip, fmt, teamTint, FoPicture, DeckIcon } from '../components/ui';
-import Wheels, { DeckSlot, WHEEL_MS, DECK_MS } from '../components/Wheels';
-import { unlockAudio, play, spinTicks, chime } from '../sound';
+import Wheels, { DeckSlot, WHEEL_TIMES, DECK_MS } from '../components/Wheels';
+import { unlockAudio } from '../sound';
+import { useShowSounds } from '../showSounds';
 
 // "12:40 LEFT" for a round on a clock, "LIST 2 OF 5" for a round on a count
 export function timeLeft(view, now) {
@@ -28,7 +29,7 @@ export default function Display() {
   const { view, connected } = useGame('display');
   const now = useTicker(150);
   const [started, setStarted] = useState(false);
-  useSounds(view, started);
+  useShowSounds(view, now, started, WHEEL_TIMES, DECK_MS);
 
   const start = () => {
     unlockAudio();
@@ -52,26 +53,6 @@ export default function Display() {
       )}
     </Stage>
   );
-}
-
-function useSounds(view, on) {
-  const prev = useRef(null);
-  useEffect(() => {
-    if (!view || !on) return;
-    const key = view.phase + ':' + (view.cur?.id || '');
-    if (prev.current === key) return;
-    prev.current = key;
-    const p = view.phase;
-    if (p === 'spin') spinTicks(WHEEL_MS);
-    if (p === 'preSpin' && view.cur?.vote) chime();
-    if (p === 'deck') spinTicks(DECK_MS - 300);
-    if (p === 'answer') play('buzz');
-    if (p === 'steal') play('wrong');
-    if (p === 'reveal') play(view.result?.kind === 'duel' ? 'correct' : 'wrong');
-    if (p === 'result' && view.result?.kind === 'faceoff') play('correct');
-    if (p === 'huddleReveal' || p === 'standings' || p === 'finale') chime();
-    if (p === 'vote' || p === 'huddle') chime();
-  }, [view, on]);
 }
 
 function Center({ children }) {

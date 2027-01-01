@@ -104,3 +104,7 @@ The easiest way is the question editor above. The built-in lists in `server/data
 - `huddle.js`: a prompt plus a list of answers, each with optional `alias` spellings. Matching already ignores "the", plurals, punctuation and one typo.
 - `faceoff.js`: Face-Off decks. Each item has an answer (`n`) and either a picture (`img`, files in `client/public/fo/`) or a text clue (`text`), plus optional `alias` answers.
 
+
+## TV sound
+
+All sound comes from the TV page, after one click on "Click to start the show". The effects and music are made in the browser (`client/src/sound.js`); `client/src/showSounds.js` decides what plays when. The host can pick **All**, **No music** or **Off**, and **Test** it, in the lobby settings or the host tools.

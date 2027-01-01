@@ -63,6 +63,7 @@ const BUZZ_WINDOW_MS = 300;
 const BETWEEN_TURNS = ['reveal', 'result', 'huddleReveal'];
 
 const DEFAULTS = {
+  sound: 2, // the TV: 2 effects and music, 1 effects only, 0 off
   roundMins: 18, huddleLists: 5, faceoffs: 6, voteAt: 4,
   buzzSecs: 10, answerSecs: 15, stealSecs: 12, rescueSecs: 20,
   voteSecs: 25, huddleSecs: 90, faceoffSecs: 25, 
@@ -255,7 +256,7 @@ class Game {
   updateSettings(s) {
     if (!s || typeof s !== 'object') return;
     const allowed = {
-      roundMins: [3, 40], huddleLists: [1, 15], faceoffs: [1, 20], voteAt: [0, 8],
+      roundMins: [3, 40], huddleLists: [1, 15], faceoffs: [1, 20], voteAt: [0, 8], sound: [0, 2],
       huddleSecs: [30, 180], faceoffSecs: [20, 90], answerSecs: [5, 30], rescueSecs: [10, 40],
     };
     Object.entries(allowed).forEach(([k, [lo, hi]]) => {

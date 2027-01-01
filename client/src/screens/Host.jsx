@@ -51,7 +51,7 @@ function EndRound({ view }) {
 // ─── lobby ───────────────────────────────────────────────────────────────────
 const PRACTICE = [
   { game: 'trivia', label: 'Spin Trivia', need: 2, desc: 'One buzzer duel' },
-  { game: 'faceoff', label: 'Face-Off', need: 2, desc: 'Pick a deck, beat the clock' },
+  { game: 'faceoff', label: 'Face-Off', need: 2, desc: 'Spin for a deck, beat the clock' },
   { game: 'huddle', label: 'Team Huddle', need: 1, desc: 'Teams type a list' },
 ];
 
@@ -133,6 +133,7 @@ function Lobby({ view }) {
         {setting('roundMins', 'Round 1: Spin Trivia', [[15, '15 min'], [18, '18 min'], [20, '20 min']])}
         {setting('huddleLists', 'Round 2: Team Huddle', [[4, '4 lists'], [5, '5 lists'], [6, '6 lists']])}
         {setting('faceoffs', 'Final: Face-Offs', [[6, '6'], [8, '8'], [10, '10']])}
+        <SoundControls view={view} />
         {setting('voteAt', 'Silent vote opens at', [[3, '3 wins'], [4, '4 wins'], [5, '5 wins'], [0, 'Off']])}
         {setting('buzzMode', 'Buzzers open', [['auto', 'After a pause'], ['host', 'When I tap']])}
         {setting('faceoffSecs', 'Face-Off clock', [[25, '25s'], [30, '30s'], [45, '45s'], [60, '60s']])}
@@ -140,6 +141,22 @@ function Lobby({ view }) {
         <div className="tiny">Round 1: Spin Trivia, about {s.roundMins} minutes. Round 2: Team Huddle, {s.huddleLists} lists. Final round: Face-Off, {s.faceoffs} matches. You can add one more at the end of any round.</div>
         <button className="btn primary big" disabled={!canStart} onClick={() => send('host:start')}>START THE GAME</button>
         {!canStart && <div className="tiny">Each team needs at least one player.</div>}
+      </div>
+    </div>
+  );
+}
+
+// What plays on the TV. Works before and during a game.
+function SoundControls({ view }) {
+  const now = view.settings.sound ?? 2;
+  return (
+    <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
+      <span className="muted">TV sound</span>
+      <div className="row" style={{ gap: 6 }}>
+        {[[2, 'All'], [1, 'No music'], [0, 'Off']].map(([val, text]) => (
+          <button key={val} className="btn small" aria-pressed={now === val} style={{ background: now === val ? 'var(--blue)' : undefined }} onClick={() => send('host:settings', { sound: val })}>{text}</button>
+        ))}
+        <button className="btn small ghost" disabled={now === 0} onClick={() => send('host:testSound')}>Test</button>
       </div>
     </div>
   );
@@ -452,6 +469,7 @@ function Tools({ view }) {
         {[-100, -50, 50, 100].map((d) => <button key={d} className="btn small" onClick={() => send('host:adjust', { team, delta: d })}>{d > 0 ? '+' : ''}{d}</button>)}
       </div>
       <div className="tiny">Score fixes and the −50 blurt penalty go to the selected team.</div>
+      <SoundControls view={view} />
       <div className="tiny" style={{ marginTop: 4 }}>Team names. Tap one to change it:</div>
       {view.teams.map((t) => <TeamName key={t.id} team={t} />)}
       <button className="btn small" disabled={!view.roundEndsAt && !view.roundCounter?.num} onClick={() => { if (window.confirm('End this round after the current turn?')) send('host:endRound'); }}>End the round after this turn</button>
